@@ -36,6 +36,9 @@ public class TaggingService {
             }
             merged.put(category, List.copyOf(values.values()));
         });
+        // Manual labels remain photo-scoped business data in SQLite/debug JSON.
+        // We do not promote them into the shared taxonomy automatically, otherwise
+        // every ad-hoc label would leak into future zero-shot prompts and UI defaults.
         return new TagSet(merged);
     }
 

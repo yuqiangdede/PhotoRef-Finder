@@ -62,7 +62,6 @@ def analyze_image(image: UploadFile = File(...)) -> dict:
     finally:
         temporary.unlink(missing_ok=True)
 
-
 @app.post("/internal/v1/index/upsert")
 def upsert(request: UpsertRequest) -> Response:
     store.upsert(request.id, request.vectorId, request.vectors)

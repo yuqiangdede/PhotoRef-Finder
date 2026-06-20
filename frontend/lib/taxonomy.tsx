@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { TaxonomyCategory } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8080";
@@ -32,35 +32,41 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
     error: null,
   });
 
+  const load = useCallback(async () => {
+    // The taxonomy endpoint only returns the shared core vocabulary from config/taxonomy.yml.
+    // Photo-scoped custom labels are loaded from each saved photo record, not from this provider.
+    const res = await fetch(`${API_BASE_URL}/api/v1/taxonomy`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { categories: TaxonomyCategory[] };
+    const labels: Record<string, string> = {};
+    const tagMap: Record<string, string[]> = {};
+    for (const cat of data.categories) {
+      labels[cat.key] = cat.label;
+      tagMap[cat.key] = cat.tags;
+    }
+    setValue((curr) => ({ ...curr, categories: data.categories, labels, tagMap, loaded: true, error: null }));
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API_BASE_URL}/api/v1/taxonomy`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<{ categories: TaxonomyCategory[] }>;
-      })
-      .then((data) => {
+    const loadOnce = async () => {
+      try {
+        await load();
+      } catch (err: unknown) {
         if (cancelled) return;
-        const labels: Record<string, string> = {};
-        const tagMap: Record<string, string[]> = {};
-        for (const cat of data.categories) {
-          labels[cat.key] = cat.label;
-          tagMap[cat.key] = cat.tags;
-        }
-        setValue({ categories: data.categories, labels, tagMap, loaded: true, error: null });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setValue({
+        setValue((curr) => ({
+          ...curr,
           categories: [],
           labels: {},
           tagMap: {},
           loaded: true,
           error: err instanceof Error ? err.message : "无法加载标签分类",
-        });
-      });
+        }));
+      }
+    };
+    void loadOnce();
     return () => { cancelled = true; };
-  }, []);
+  }, [load]);
 
   return <TaxonomyContext.Provider value={value}>{children}</TaxonomyContext.Provider>;
 }

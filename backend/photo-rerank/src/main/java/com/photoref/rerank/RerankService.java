@@ -6,9 +6,10 @@ import java.util.*;
 
 @Service
 public class RerankService {
-    private static final Map<String, Double> TAG_WEIGHTS = Map.of(
-        "scene", .14, "subject", .14, "lighting", .14, "color", .10,
-        "composition", .14, "mood", .12, "style", .10, "spatial", .12
+    private static final Map<String, Double> TAG_WEIGHTS = Map.ofEntries(
+        Map.entry("scene", .12), Map.entry("subject", .12), Map.entry("lighting", .11), Map.entry("color", .08),
+        Map.entry("composition", .11), Map.entry("mood", .10), Map.entry("style", .08), Map.entry("spatial", .08),
+        Map.entry("theme", .08), Map.entry("activity", .07), Map.entry("element", .05)
     );
     private static final Set<String> LANGUAGE = Set.of("lighting", "color", "composition", "style", "spatial", "viewpoint", "depth", "geometry");
 

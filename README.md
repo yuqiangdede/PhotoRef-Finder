@@ -29,6 +29,8 @@ frontend/               Next.js 16 + React 19 + Tailwind 单页前端（端口 3
   lib/api.ts            统一 API 客户端
   app/page.tsx          文本/图片双模检索页
 
+browser-extension/      Chrome/Edge Manifest V3 扩展：悬浮网页图片一键收藏到本机图库
+
 pics/                   正式经典参考图片库（新增作品写入这里）
 ```
 
@@ -46,7 +48,7 @@ pics/                   正式经典参考图片库（新增作品写入这里�
 
 ### 文本检索流程 `POST /api/v1/search/text`
 
-1. `TaggingService.analyzeText` 对原文做**规则**关键词匹配（受控词表 15 类中文标签 + 同义词扩展，不调模型）。
+1. `TaggingService.analyzeText` 对原文做**规则**关键词匹配（受控词表 18 类、175 个中文标签 + 同义词扩展，不调模型）。
 2. `VectorIndexClient.encodeText` 把**原文**发给推理服务 `/internal/v1/embed/text`，得到 512 维 Chinese-CLIP 文本向量。
 3. `VectorIndexClient.search` 用该向量在推理服务的**三个** FAISS 索引（`image` / `caption` / `tag_text`）上各取 topK=200，按 `photo_id` 合并每类得分。
 4. `RerankService.rank` 综合排序：文本检索权重 `0.55*向量 + 0.30*标签Jaccard + 0.15*摄影语言`。
@@ -55,18 +57,26 @@ pics/                   正式经典参考图片库（新增作品写入这里�
 ### 图片检索流程 `POST /api/v1/search/image`
 
 1. `PhotoStorageService.stage` 暂存上传图，校验类型/大小并计算 SHA-256。
-2. `VectorIndexClient.analyzeImage` 调推理服务 `/internal/v1/analyze/image`，一次性返回 512 维向量**和**零样本标签（对 ~90 条 `"一张{label}的经典摄影作品"` 提示做 CLIP 零样本分类，覆盖 16 个类别）。
+2. `VectorIndexClient.analyzeImage` 调推理服务 `/internal/v1/analyze/image`，一次性返回 512 维向量**和**零样本标签（对 175 条 `"一张{label}的经典摄影作品"` 提示做 CLIP 零样本分类，覆盖 18 个类别）。
 3. 仅在 `image` 索引上取 topK=200。
 4. 重排权重：图片检索 `0.60*向量 + 0.25*标签 + 0.15*摄影语言`。
+
+### 标签词表与自定义标签
+
+- `config/taxonomy.yml` 是三端共享的**核心词表**：前端用它决定分类名和默认候选标签，后端用它校验合法分类，推理服务用它生成 zero-shot prompt。
+- 用户在“添加作品”页输入的自定义标签是**照片级数据**：保存时进入 SQLite 的 `photo_tags` / `tags_json` 和调试 JSON，后续列表、检索结果、`tag_text` 向量都会包含这些标签。
+- 自定义标签**不会自动写回** `config/taxonomy.yml`。这样可以避免临时标签污染全局词表，导致 zero-shot prompt 无限制膨胀、后续图片分析变慢且噪声增加。
+- `POST /api/v1/photos/analyze` 的响应标签已统一为扁平结构 `{"scene":["街道"],"mood":["压迫"]}`，与检索和列表接口保持一致，前端无需维护第二套标签解析逻辑。
 
 ### 新增作品流程 `POST /api/v1/photos`
 
 1. 暂存图片 → 计算 SHA-256 去重（命中则 409）。
-2. 调推理服务分析图片得到 `image` 向量与标签；同时用标题/描述生成 `caption` 与 `tag_text` 向量。
-3. 落库 SQLite（`photos` 表状态置 `PENDING`，写 `photo_tags` / `photo_embeddings`）。
-4. 调 `/internal/v1/index/upsert` 把三个向量写入 FAISS（`vector_id` = UUID 高 63 位）。
-5. 发布图片到 `pics/<uuid前两位>/<uuid>.<ext>`，状态置 `ACTIVE`。
-6. 任何一步失败都可在重启时由 `recoverIncompleteOperations` 恢复。
+2. 调推理服务分析图片得到 `image` 向量与核心词表标签；前端可在保存前增删标签或补充照片级自定义标签。
+3. 同时用标题/描述生成 `caption` 向量，并用**最终合并后的标签**生成 `tag_text` 向量。
+4. 落库 SQLite（`photos` 表状态置 `PENDING`，写 `photo_tags` / `photo_embeddings`）。
+5. 调 `/internal/v1/index/upsert` 把三个向量写入 FAISS（`vector_id` = UUID 高 63 位）。
+6. 发布图片到 `pics/<yyyy>/<MM>/<dd>/<uuid>.<ext>`，状态置 `ACTIVE`。
+7. 任何一步失败都可在重启时由 `recoverIncompleteOperations` 恢复。
 
 ### 删除作品流程 `DELETE /api/v1/photos/{id}`
 
@@ -83,6 +93,7 @@ pics/                   正式经典参考图片库（新增作品写入这里�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/v1/health` | 健康检查：数据库状态 + 推理服务可达性 + 索引条目数 |
+| `POST` | `/api/v1/photos/analyze` | 仅分析上传图片，返回扁平标签和一次性 `analysisToken` |
 | `POST` | `/api/v1/photos` | 新增作品（`multipart/form-data`：`image` 文件 + `metadata` JSON） |
 | `DELETE` | `/api/v1/photos/{photoId}` | 软删除作品 |
 | `POST` | `/api/v1/search/text` | 文本检索，body `{ "text": string, "limit": number }` |
@@ -109,6 +120,10 @@ curl.exe -X POST http://127.0.0.1:8080/api/v1/photos `
   -F "image=@E:\photo.jpg" `
   -F "metadata=$metadata;type=application/json"
 
+# 仅分析图片，生成保存时复用的 analysisToken
+curl.exe -X POST http://127.0.0.1:8080/api/v1/photos/analyze `
+  -F "image=@E:\photo.jpg"
+
 # 删除作品
 Invoke-RestMethod http://127.0.0.1:8080/api/v1/photos/{photoId} -Method Delete
 ```
@@ -121,13 +136,15 @@ Invoke-RestMethod http://127.0.0.1:8080/api/v1/photos/{photoId} -Method Delete
 
 ```powershell
 cd "E:\code\python\PhotoRef Finder\inference-service"
-.\setup.ps1    # 首次：创建 .venv 并安装 requirements.txt
+.\setup.ps1    # 首次：创建 .venv，并安装 CPU 依赖 + CUDA 版 PyTorch
 .\run.ps1      # 启动 uvicorn，首次文本/图片推理会下载 Chinese-CLIP 模型
 ```
 
 默认配置：
 
 - 虚拟环境：`inference-service/.venv`
+- PyTorch：CUDA 版，安装在 `inference-service/.venv` 中
+- 启动默认：`CLIP_DEVICE=cuda`，如果没有可用 GPU 或手动覆盖，代码会回退到 CPU
 - 模型：`OFA-Sys/chinese-clip-vit-base-patch16`
 - 模型缓存：`inference-service/.cache/models`
 - FAISS 索引：`backend/data/index`
@@ -149,6 +166,7 @@ cd "E:\code\python\PhotoRef Finder\backend"
 | --- | --- | --- |
 | `PHOTO_DATA_DIR` | `./data` | 数据库 / 暂存 / 回收站 / 索引目录 |
 | `PHOTO_IMAGE_DIR` | `../pics` | 正式图片库目录 |
+| `PHOTO_IMAGE_DATE_ZONE` | 系统默认时区 | 新增图片日期目录使用的时区，例如 `Asia/Shanghai` |
 | `PHOTO_INFERENCE_URL` | `http://127.0.0.1:8001` | 推理服务地址 |
 | `PHOTO_DELETE_RETENTION_DAYS` | `30` | 软删除保留天数 |
 | `PHOTO_CLEANUP_CRON` | `0 15 3 * * *` | 定时清理 cron（默认每天 03:15） |
@@ -165,6 +183,18 @@ npm run lint     # eslint
 ```
 
 前端默认连接 `http://127.0.0.1:8080`，可通过 `NEXT_PUBLIC_API_BASE_URL` 覆盖（需重新构建）。
+
+### 4. 浏览器扩展（Chrome / Edge）
+
+扩展无需安装依赖或构建。先按顺序启动推理服务与 Java 后端，然后在 Chrome/Edge 扩展管理页打开“开发者模式”，选择“加载已解压的扩展程序”，目录选择：
+
+```text
+E:\code\python\PhotoRef Finder\browser-extension
+```
+
+扩展会在网页普通 `<img>` 上显示“收藏到经典摄影”按钮，并通过后台 Service Worker 调用本机 `http://127.0.0.1:8080` 的 `/api/v1/photos/analyze` 与 `/api/v1/photos`。仅支持 JPEG、PNG、WebP；GIF、SVG、AVIF、`data:`、`blob:`、CSS 背景图和 Canvas 首版不支持。更多说明见 `browser-extension/README.md`。
+
+收藏后的自动打标流程是两段式的：先分析图片拿到自动标签和 `analysisToken`，再在保存时复用这次分析结果，并和当前照片的 `manualTags` 合并后入库。细节见 `browser-extension/README.md` 的“收藏后自动生成标签流程”。
 
 ## 数据迁移
 

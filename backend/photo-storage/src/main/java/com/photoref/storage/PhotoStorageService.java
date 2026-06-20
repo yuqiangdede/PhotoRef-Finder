@@ -1,5 +1,6 @@
 package com.photoref.storage;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -9,18 +10,31 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
 import java.security.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 
 @Service
 public class PhotoStorageService {
     private static final long MAX_BYTES = 20L * 1024 * 1024;
+    private static final DateTimeFormatter DATE_FOLDER = DateTimeFormatter.ofPattern("uuuu/MM/dd");
     private final Path dataDir;
     private final Path imageDir;
+    private final Clock clock;
+    private final ZoneId imageDateZone;
 
+    @Autowired
     public PhotoStorageService(@Value("${photo.data-dir:./data}") String dataDir,
-                               @Value("${photo.image-dir:../pics}") String imageDir) {
+                               @Value("${photo.image-dir:../pics}") String imageDir,
+                               @Value("${photo.image-date-zone:}") String imageDateZone) {
+        this(dataDir, imageDir, imageDateZone, Clock.systemDefaultZone());
+    }
+
+    PhotoStorageService(String dataDir, String imageDir, String imageDateZone, Clock clock) {
         this.dataDir = Path.of(dataDir).toAbsolutePath().normalize();
         this.imageDir = Path.of(imageDir).toAbsolutePath().normalize();
+        this.clock = clock;
+        this.imageDateZone = imageDateZone == null || imageDateZone.isBlank() ? ZoneId.systemDefault() : ZoneId.of(imageDateZone.trim());
         createDirectories();
     }
 
@@ -82,7 +96,8 @@ public class PhotoStorageService {
     }
 
     private Path imagePath(String id, String extension) {
-        return imageDir.resolve(id.substring(0, 2)).resolve(id + "." + extension).normalize();
+        String dateFolder = LocalDate.now(clock.withZone(imageDateZone)).format(DATE_FOLDER);
+        return imageDir.resolve(dateFolder).resolve(id + "." + extension).normalize();
     }
 
     private Path safeStoredPath(String path) {

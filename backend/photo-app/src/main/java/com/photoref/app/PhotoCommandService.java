@@ -11,6 +11,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.nio.file.Path;
 import java.time.*;
@@ -19,20 +22,24 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class PhotoCommandService {
+    private static final Logger log = LoggerFactory.getLogger(PhotoCommandService.class);
     private final PhotoStorageService storage;
     private final DebugJsonStore debugJson;
     private final PhotoRepository repository;
     private final TaggingService tagging;
     private final VectorIndexClient vectors;
     private final int retentionDays;
+    private final Duration analysisTokenTtl;
     /** Single-use cache of CLIP image analyses, keyed by token returned from /analyze. Lets /photos skip a second CLIP run. */
-    private final Map<String, ImageAnalysis> stagingCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedImageAnalysis> stagingCache = new ConcurrentHashMap<>();
 
     public PhotoCommandService(PhotoStorageService storage, DebugJsonStore debugJson, PhotoRepository repository,
                                TaggingService tagging, VectorIndexClient vectors,
-                               @Value("${photo.delete-retention-days:30}") int retentionDays) {
+                               @Value("${photo.delete-retention-days:30}") int retentionDays,
+                               @Value("${photo.analysis-token-ttl-minutes:120}") long analysisTokenTtlMinutes) {
         this.storage = storage; this.debugJson = debugJson; this.repository = repository;
         this.tagging = tagging; this.vectors = vectors; this.retentionDays = retentionDays;
+        this.analysisTokenTtl = Duration.ofMinutes(analysisTokenTtlMinutes);
     }
 
     /** List all ACTIVE photos for the manage page. */
@@ -51,18 +58,25 @@ public class PhotoCommandService {
 
     /** Analyze an uploaded image without persisting it. Returns auto-detected tags + a single-use token for the add flow. */
     public AnalyzeResponse analyze(MultipartFile image) {
+        log.info("Photo analysis started requestId={} fileName={} contentType={} size={}", requestId(), image.getOriginalFilename(), image.getContentType(), image.getSize());
         StagedImage staged = storage.stage(image);
         try {
             ImageAnalysis analysis = vectors.analyzeImage(staged.temporaryPath());
             String token = UUID.randomUUID().toString();
-            stagingCache.put(token, analysis);
-            return new AnalyzeResponse(analysis.tags(), analysis.modelId(), token);
+            stagingCache.put(token, new CachedImageAnalysis(analysis, Instant.now().plus(analysisTokenTtl)));
+            log.info("Photo analysis completed requestId={} sha256={} token={} modelId={}", requestId(), staged.sha256(), maskToken(token), analysis.modelId());
+            return new AnalyzeResponse(flattenTagNames(analysis.tags()), analysis.modelId(), token);
+        } catch (RuntimeException e) {
+            log.error("Photo analysis failed requestId={} fileName={} exception={}", requestId(), image.getOriginalFilename(), e.toString(), e);
+            throw e;
         } finally {
             storage.discard(staged);
         }
     }
 
     public PhotoRecord add(MultipartFile image, PhotoMetadataRequest metadata) {
+        log.info("Photo save started requestId={} fileName={} contentType={} size={} sourceUrl={} analysisToken={}",
+            requestId(), image.getOriginalFilename(), image.getContentType(), image.getSize(), metadata.sourceUrl(), maskToken(metadata.analysisToken()));
         StagedImage staged = storage.stage(image);
         boolean inserted = false;
         String publishedPath = null;
@@ -71,6 +85,8 @@ public class PhotoCommandService {
             ImageAnalysis imageAnalysis = takeCachedAnalysis(metadata);
             TagSet tags = tagging.merge(imageAnalysis.tags(), metadata.manualTags());
             float[] caption = vectors.encodeText(metadata.description().isBlank() ? metadata.title() : metadata.description());
+            // tag_text indexes the final merged labels, including photo-scoped manual additions.
+            // The shared taxonomy stays stable in config/taxonomy.yml; only the per-photo record expands.
             float[] tagText = vectors.encodeText(tags.searchableText().isBlank() ? metadata.title() : tags.searchableText());
             Map<EmbeddingKind, float[]> embeddings = new EnumMap<>(EmbeddingKind.class);
             embeddings.put(EmbeddingKind.IMAGE, imageAnalysis.vector());
@@ -87,8 +103,12 @@ public class PhotoCommandService {
             vectors.upsert(id, vectorId, embeddings);
             debugJson.write(id, Map.of("photoId", id, "modelId", imageAnalysis.modelId(), "tags", tags));
             repository.activate(id);
-            return repository.find(id).orElseThrow();
+            PhotoRecord saved = repository.find(id).orElseThrow();
+            log.info("Photo save completed requestId={} photoId={} sha256={} storagePath={}", requestId(), id, staged.sha256(), storedPath);
+            return saved;
         } catch (RuntimeException e) {
+            log.error("Photo save failed requestId={} fileName={} sha256={} inserted={} publishedPath={} exception={}",
+                requestId(), image.getOriginalFilename(), staged.sha256(), inserted, publishedPath, e.toString(), e);
             if (!inserted && publishedPath != null) storage.deletePublished(publishedPath);
             throw e;
         } finally {
@@ -96,12 +116,26 @@ public class PhotoCommandService {
         }
     }
 
+    public PhotoListItem updateTags(String id, Map<String, List<String>> manualTags) {
+        PhotoRecord photo = repository.find(id).orElseThrow(() -> new PhotoNotFoundException(id));
+        if (photo.status() != PhotoStatus.ACTIVE) throw new IllegalArgumentException("作品当前状态不允许编辑标签: " + photo.status());
+        TagSet tags = tagging.merge(TagSet.empty(), manualTags);
+        float[] tagText = vectors.encodeText(tags.searchableText().isBlank() ? photo.title() : tags.searchableText());
+        String modelId = repository.embeddingModelId(id, EmbeddingKind.TAG_TEXT);
+        Map<EmbeddingKind, float[]> embeddings = new EnumMap<>(repository.embeddings(id));
+        embeddings.put(EmbeddingKind.TAG_TEXT, tagText);
+        repository.updateTags(id, tags, tagText, modelId);
+        vectors.upsert(id, photo.vectorId(), embeddings);
+        debugJson.write(id, Map.of("photoId", id, "modelId", modelId, "edited", true, "tags", tags));
+        return toListItem(repository.find(id).orElseThrow());
+    }
+
     /** Reuse the analysis cached by /analyze when the token is present and valid; otherwise prompt the user to re-analyze. */
     private ImageAnalysis takeCachedAnalysis(PhotoMetadataRequest metadata) {
         String token = metadata.analysisToken();
         if (token != null && !token.isBlank()) {
-            ImageAnalysis cached = stagingCache.remove(token);
-            if (cached != null) return cached;
+            CachedImageAnalysis cached = stagingCache.remove(token);
+            if (cached != null && !cached.expired()) return cached.analysis();
         }
         throw new IllegalArgumentException("analysis token 缺失或已过期，请重新分析图片");
     }
@@ -150,5 +184,27 @@ public class PhotoCommandService {
         }
     }
 
+    @Scheduled(fixedDelayString = "${photo.analysis-cache-cleanup-ms:600000}")
+    public void purgeExpiredAnalyses() {
+        stagingCache.entrySet().removeIf(entry -> entry.getValue().expired());
+    }
+
+    private Map<String, List<String>> flattenTagNames(TagSet tags) {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        tags.categories().forEach((category, values) ->
+            result.put(category, values.stream().map(TagValue::name).toList()));
+        return result;
+    }
+
     private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+
+    private String requestId() { return Optional.ofNullable(MDC.get("photoRequestId")).orElse("unknown"); }
+
+    private String maskToken(String token) {
+        return token == null || token.length() <= 8 ? Objects.toString(token, "") : token.substring(0, 8) + "...";
+    }
+
+    private record CachedImageAnalysis(ImageAnalysis analysis, Instant expiresAt) {
+        boolean expired() { return !Instant.now().isBefore(expiresAt); }
+    }
 }

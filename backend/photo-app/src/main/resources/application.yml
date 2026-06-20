@@ -8,10 +8,19 @@ spring:
     multipart:
       max-file-size: 20MB
       max-request-size: 22MB
+logging:
+  file:
+    name: ${PHOTO_LOG_FILE:logs/photoref-backend.log}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [photoRequestId=%X{photoRequestId:-}] %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [photoRequestId=%X{photoRequestId:-}] %logger{36} - %msg%n"
 photo:
   data-dir: ${PHOTO_DATA_DIR:./data}
-  image-dir: ${PHOTO_IMAGE_DIR:../pics}
+  image-dir: "${PHOTO_IMAGE_DIR:E:/code/python/PhotoRef Finder/pics}"
+  image-date-zone: ${PHOTO_IMAGE_DATE_ZONE:}
   inference-url: ${PHOTO_INFERENCE_URL:http://127.0.0.1:8001}
-  taxonomy-path: ${PHOTO_TAXONOMY_PATH:../config/taxonomy.yml}
+  taxonomy-path: ${PHOTO_TAXONOMY_PATH:config/taxonomy.yml}
   delete-retention-days: ${PHOTO_DELETE_RETENTION_DAYS:30}
   cleanup-cron: ${PHOTO_CLEANUP_CRON:0 15 3 * * *}
+  analysis-token-ttl-minutes: ${PHOTO_ANALYSIS_TOKEN_TTL_MINUTES:120}
+  analysis-cache-cleanup-ms: ${PHOTO_ANALYSIS_CACHE_CLEANUP_MS:600000}

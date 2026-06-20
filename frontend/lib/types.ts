@@ -45,6 +45,7 @@ export type PhotoListItem = {
 
 /** Response of POST /api/v1/photos/analyze. `token` reuses the CLIP result in the subsequent POST. */
 export type AnalyzeResponse = {
+  /** Same flat category -> labels structure used by the search/list APIs. */
   tags: TagSet;
   modelId: string;
   token: string;
@@ -58,8 +59,13 @@ export type PhotoMetadataRequest = {
   yearText?: string;
   sourceUrl?: string;
   copyrightStatus?: string;
+  /** Photo-scoped manual labels. They are saved with the photo but do not mutate config/taxonomy.yml. */
   manualTags: Partial<Record<string, string[]>>;
   analysisToken?: string;
+};
+
+export type PhotoTagsUpdateRequest = {
+  tags: TagSet;
 };
 
 // --- Taxonomy types ---

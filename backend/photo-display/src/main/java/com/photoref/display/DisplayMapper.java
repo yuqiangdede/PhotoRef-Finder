@@ -30,12 +30,19 @@ public class DisplayMapper {
         return "/media/" + mediaPath(storagePath);
     }
 
-    /** Keep only the last two path segments (parent dir + filename) of a stored image path. */
+    /** Preserve the stored relative path under /media/ while rejecting absolute or traversal paths. */
     public static String mediaPath(String value) {
-        java.nio.file.Path path = java.nio.file.Path.of(value);
-        java.nio.file.Path parent = path.getParent();
-        String prefix = parent == null ? "" : parent.getFileName().toString() + "/";
-        return prefix + path.getFileName();
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("图片路径不能为空");
+        String normalized = value.replace('\\', '/');
+        if (normalized.startsWith("/") || normalized.startsWith("//") || normalized.matches("^[A-Za-z]:/.*")) {
+            throw new IllegalArgumentException("非法图片路径");
+        }
+        java.nio.file.Path path = java.nio.file.Path.of(normalized);
+        if (path.isAbsolute()) throw new IllegalArgumentException("非法图片路径");
+        for (java.nio.file.Path segment : path) {
+            if (segment.toString().equals("..")) throw new IllegalArgumentException("非法图片路径");
+        }
+        return path.normalize().toString().replace('\\', '/');
     }
 
     private List<String> buildBorrowPoints(TagSet tags) {

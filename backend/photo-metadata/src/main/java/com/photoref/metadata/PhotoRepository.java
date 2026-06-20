@@ -96,6 +96,22 @@ public class PhotoRepository {
         return result;
     }
 
+    public String embeddingModelId(String id, EmbeddingKind kind) {
+        List<String> models = jdbc.query("select model_id from photo_embeddings where photo_id = ? and kind = ?",
+            (rs, rowNum) -> rs.getString("model_id"), id, kind.name());
+        return models.stream().findFirst().orElse("unknown");
+    }
+
+    @Transactional
+    public void updateTags(String id, TagSet tags, float[] tagTextVector, String modelId) {
+        jdbc.update("update photos set tags_json = ? where id = ?", toJson(tags), id);
+        jdbc.update("delete from photo_tags where photo_id = ?", id);
+        saveTags(id, tags);
+        jdbc.update("""
+            update photo_embeddings set dimension = ?, model_id = ?, vector = ? where photo_id = ? and kind = ?
+            """, tagTextVector.length, modelId, toBytes(tagTextVector), id, EmbeddingKind.TAG_TEXT.name());
+    }
+
     private void saveTags(String photoId, TagSet tags) {
         tags.categories().forEach((category, values) -> values.forEach(tag -> {
             jdbc.update("insert into tags(category, name) values(?, ?) on conflict(category, name) do nothing", category, tag.name());

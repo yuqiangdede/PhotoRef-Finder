@@ -13,7 +13,7 @@ The UI and user-facing strings (reasons, borrow points, summaries, tag labels) a
 - `backend/` — Java 21 + Spring Boot 3.4 multi-module business backend (port 8080). Source of truth: SQLite + image files.
 - `inference-service/` — Python FastAPI service running Chinese-CLIP + FAISS (port 8001). Internal only; never exposed to the frontend.
 - `frontend/` — Next.js 16 + React 19 + Tailwind single-page app (port 3000).
-- `pics/` — Published reference photos. New photos are written here as `<first-2-chars-of-uuid>/<uuid>.<ext>`.
+- `pics/` — Published reference photos. New photos are written here as `<yyyy>/<MM>/<dd>/<uuid>.<ext>`; historical photos may still use the legacy `<first-2-chars-of-uuid>/<uuid>.<ext>` layout.
 
 ## Common Commands
 

@@ -30,6 +30,12 @@ public class PhotoController {
         return ResponseEntity.ok(commands.analyze(image));
     }
 
+    @PutMapping("/{photoId}/tags")
+    public ResponseEntity<PhotoListItem> updateTags(@PathVariable String photoId,
+                                                    @Valid @RequestBody PhotoTagsUpdateRequest request) {
+        return ResponseEntity.ok(commands.updateTags(photoId, request.tags()));
+    }
+
     @DeleteMapping("/{photoId}")
     public ResponseEntity<Void> delete(@PathVariable String photoId) {
         commands.delete(photoId); return ResponseEntity.noContent().build();

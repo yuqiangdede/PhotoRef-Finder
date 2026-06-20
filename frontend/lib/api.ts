@@ -2,7 +2,9 @@ import type {
   AnalyzeResponse,
   PhotoListItem,
   PhotoMetadataRequest,
+  PhotoTagsUpdateRequest,
   RecommendResponse,
+  TagSet,
 } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8080";
@@ -53,6 +55,16 @@ export async function addPhoto(image: File, metadata: PhotoMetadataRequest): Pro
   form.append("image", image);
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   const record = await request<PhotoListItem>("/api/v1/photos", { method: "POST", body: form });
+  return { ...record, imageUrl: withBaseUrl(record.imageUrl) };
+}
+
+export async function updatePhotoTags(photoId: string, tags: TagSet): Promise<PhotoListItem> {
+  const body: PhotoTagsUpdateRequest = { tags };
+  const record = await request<PhotoListItem>(`/api/v1/photos/${encodeURIComponent(photoId)}/tags`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   return { ...record, imageUrl: withBaseUrl(record.imageUrl) };
 }
 

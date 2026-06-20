@@ -12,6 +12,10 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/media/**").addResourceLocations(storage.imageRoot().toUri().toString());
     }
     @Override public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/**").allowedOrigins("http://localhost:3000", "http://127.0.0.1:3000").allowedMethods("GET", "POST", "DELETE");
+        registry.addMapping("/api/**")
+            .allowedOriginPatterns("http://localhost:3000", "http://127.0.0.1:3000", "chrome-extension://*", "edge-extension://*")
+            .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+            .allowedHeaders("*")
+            .exposedHeaders(PhotoRequestLoggingFilter.REQUEST_ID_HEADER);
     }
 }

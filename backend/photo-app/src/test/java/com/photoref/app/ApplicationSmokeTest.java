@@ -6,6 +6,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -48,6 +49,9 @@ class ApplicationSmokeTest {
             .andExpect(jsonPath("$.categories").isArray())
             .andExpect(jsonPath("$.categories[0].key").value("scene"))
             .andExpect(jsonPath("$.categories[0].label").value("场景"))
-            .andExpect(jsonPath("$.categories[0].tags[0]").value("街道"));
+            .andExpect(jsonPath("$.categories[0].tags[*]", hasItem("街道")))
+            .andExpect(jsonPath("$.categories[*].key", hasItem("theme")))
+            .andExpect(jsonPath("$.categories[*].key", hasItem("activity")))
+            .andExpect(jsonPath("$.categories[*].key", hasItem("element")));
     }
 }

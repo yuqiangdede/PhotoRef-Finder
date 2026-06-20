@@ -1,7 +1,11 @@
 package com.photoref.tagging;
 
+import com.photoref.metadata.TagSet;
 import org.junit.jupiter.api.Test;
+
 import java.util.List;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TaggingServiceTest {
@@ -21,5 +25,14 @@ class TaggingServiceTest {
         assertThat(tags.names("lighting")).contains("低照度");
         assertThat(tags.names("mood")).contains("冷酷", "压迫");
         assertThat(tags.names("color")).contains("低饱和");
+    }
+
+    @Test
+    void mergeKeepsCustomLabelsPhotoScoped() {
+        var merged = service.merge(TagSet.empty(), Map.of("scene", List.of("地铁站台")));
+        var analyzed = service.analyzeText("地铁站台");
+
+        assertThat(merged.names("scene")).containsExactly("地铁站台");
+        assertThat(analyzed.names("scene")).isEmpty();
     }
 }
