@@ -1,0 +1,17 @@
+server:
+  port: ${SERVER_PORT:8080}
+spring:
+  sql:
+    init:
+      mode: always
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 22MB
+photo:
+  data-dir: ${PHOTO_DATA_DIR:./data}
+  image-dir: ${PHOTO_IMAGE_DIR:../pics}
+  inference-url: ${PHOTO_INFERENCE_URL:http://127.0.0.1:8001}
+  taxonomy-path: ${PHOTO_TAXONOMY_PATH:../config/taxonomy.yml}
+  delete-retention-days: ${PHOTO_DELETE_RETENTION_DAYS:30}
+  cleanup-cron: ${PHOTO_CLEANUP_CRON:0 15 3 * * *}

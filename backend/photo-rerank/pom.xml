@@ -1,0 +1,20 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.photoref</groupId>
+        <artifactId>photo-ref-backend</artifactId>
+        <version>0.1.0</version>
+    </parent>
+    <artifactId>photo-rerank</artifactId>
+    <dependencies>
+        <dependency>
+            <groupId>com.photoref</groupId>
+            <artifactId>photo-metadata</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+    </dependencies>
+</project>

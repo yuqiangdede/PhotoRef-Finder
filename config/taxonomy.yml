@@ -1,0 +1,51 @@
+# 三服务共享的摄影标签受控词表。
+# 修改后需重启后端（backend）+ 推理服务（inference-service）；前端刷新页面即生效。
+# - key: 代码 / 数据库 / API 使用的英文标识
+# - label: 前端显示的中文名
+# - tags: 该类别下的受控标签词表（顺序即展示顺序）
+categories:
+  - key: scene
+    label: 场景
+    tags: [街道, 室内, 工业空间, 地下车库, 人像, 海边, 夜景, 自然, 建筑, 空旷环境]
+  - key: subject
+    label: 主体
+    tags: [单人, 多人, 建筑, 车辆, 动物, 空场景, 人与建筑, 人与机器, 人与空旷环境, 人和光影]
+  - key: lighting
+    label: 光线
+    tags: [逆光, 侧光, 顶光, 低照度, 高反差, 柔光, 硬光, 自然光, 人工光]
+  - key: color
+    label: 色彩
+    tags: [黑白, 低饱和, 高饱和, 暖色, 冷色, 彩色块, 单色调, 互补色]
+  - key: composition
+    label: 构图
+    tags: [中心构图, 引导线, 大面积留白, 三分法, 框中框, 前景遮挡, 对称, 重复, 对角线]
+  - key: mood
+    label: 情绪
+    tags: [孤独, 压迫, 荒凉, 温暖, 神秘, 冷酷, 平静, 紧张, 怀旧]
+  - key: style
+    label: 风格
+    tags: [纪实, 街头, 极简, 电影感, 新地形摄影, 抽象, 环境人像]
+  - key: spatial
+    label: 空间
+    tags: [封闭空间, 开放空间, 狭长空间, 深纵深, 扁平空间, 层叠空间]
+  - key: viewpoint
+    label: 视角
+    tags: [平视, 俯拍, 仰拍, 低机位, 高机位, 倾斜视角]
+  - key: shotScale
+    label: 景别
+    tags: [远景, 全景, 中景, 近景, 特写]
+  - key: weatherTime
+    label: 时间天气
+    tags: [清晨, 黄昏, 夜晚, 雨天, 雾天, 雪天, 晴天]
+  - key: geometry
+    label: 几何
+    tags: [水平线, 垂直线, 曲线, 透视汇聚, 规则网格, 不规则形态]
+  - key: depth
+    label: 层次
+    tags: [浅景深, 深景深, 前中后景, 剪影层次, 空气透视]
+  - key: motion
+    label: 动态
+    tags: [静止, 运动模糊, 凝固瞬间, 人群流动, 主体运动]
+  - key: narrative
+    label: 叙事
+    tags: [等待, 离开, 相遇, 劳动, 观察, 冲突, 日常瞬间]

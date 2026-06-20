@@ -1,0 +1,18 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+  <parent><groupId>com.photoref</groupId><artifactId>photo-ref-backend</artifactId><version>0.1.0</version></parent><artifactId>photo-app</artifactId>
+  <dependencies>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-storage</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-metadata</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-tagging</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-vector-index</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-rerank</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-search</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.photoref</groupId><artifactId>photo-display</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
+    <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>${sqlite.version}</version></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+  </dependencies>
+  <build><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId><configuration><skip>false</skip></configuration></plugin></plugins></build>
+</project>

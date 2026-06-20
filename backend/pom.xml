@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.4.6</version>
+    <relativePath/>
+  </parent>
+  <groupId>com.photoref</groupId>
+  <artifactId>photo-ref-backend</artifactId>
+  <version>0.1.0</version>
+  <packaging>pom</packaging>
+  <name>PhotoRef Finder Backend</name>
+  <modules>
+    <module>photo-storage</module>
+    <module>photo-metadata</module>
+    <module>photo-tagging</module>
+    <module>photo-vector-index</module>
+    <module>photo-rerank</module>
+    <module>photo-search</module>
+    <module>photo-display</module>
+    <module>photo-app</module>
+  </modules>
+  <properties>
+    <java.version>21</java.version>
+    <sqlite.version>3.49.1.0</sqlite.version>
+  </properties>
+  <build>
+    <pluginManagement>
+      <plugins>
+        <!-- spring-boot:run must only execute on photo-app. The parent and library
+             modules inherit this skip=true; photo-app overrides it with skip=false. -->
+        <plugin>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-maven-plugin</artifactId>
+          <configuration>
+            <skip>true</skip>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>
