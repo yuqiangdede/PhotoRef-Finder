@@ -76,7 +76,7 @@ photo-app  (controllers, config, scheduling, main class PhotoRefApplication)
 ### Request flows
 
 **Text search** (`POST /api/v1/search/text` → `SearchController` → `PhotoSearchService.searchText`):
-1. `TaggingService.analyzeText` — rule-based substring matching against 15 Chinese tag categories + synonym expansion (e.g. "昏暗" → "低照度"). No ML.
+1. `TaggingService.analyzeText` — rule-based substring matching against 23 Chinese tag categories + synonym expansion (e.g. "昏暗" → "低照度"). No ML.
 2. `VectorIndexClient.encodeText` — sends the **original** text to `/internal/v1/embed/text`, gets a 512-D L2-normalized vector.
 3. `VectorIndexClient.search` — queries **all three** FAISS indexes (`image`, `caption`, `tag_text`), topK=200 each, merged by `photo_id` with per-kind scores.
 4. `RerankService.rank` — weights: **`0.55*vector + 0.30*tags + 0.15*language`** (image query uses `0.60*vector + 0.25*tags + 0.15*language`). Tune relevance here.
@@ -100,7 +100,7 @@ photo-app  (controllers, config, scheduling, main class PhotoRefApplication)
 
 - `model.py::ChineseClipEncoder` — loads `OFA-Sys/chinese-clip-vit-base-patch16`. **Text encoding bypasses `model.get_text_features`**: under transformers 4.57, `ChineseCLIPTextModel` has no pooler, so the encoder calls `text_model(**inputs)` and projects `last_hidden_state[:, 0, :]` (the [CLS] token) through `text_projection` manually. Do not "simplify" this back to `get_text_features` without verifying against the installed transformers version. Image encoding uses `get_image_features` normally. All vectors are L2-normalized before leaving the encoder. Unlike the deleted legacy `backend/`, this service does **not** set `local_files_only=True` — the model downloads lazily on first request.
 - `index_store.py::FaissIndexStore` — three `IndexIDMap2(IndexFlatIP)` indexes (dimension 512; `IndexFlatIP` = cosine similarity since vectors are L2-normalized). `upsert`/`remove` acquire an `RLock`, mutate all three, then `_publish` writes each `.faiss` + `manifest.json` via `.tmp` + `os.replace` (atomic). `manifest.json` maps `int64 vectorId → photo_id`. Default index dir is `backend/data/index` (overridable via `FAISS_INDEX_DIR`); `run.ps1` sets this explicitly.
-- `taxonomy.py::classify` — zero-shot tag inference. Encodes ~90 prompts of the form `"一张{label}的经典摄影作品"` once (cached), then dot-products against the image vector. 16 categories, top 3 per category with confidence ≥ 0.20 (falls back to top-1 if none clear). Tags carry `source: "clip-zero-shot"`.
+- `taxonomy.py::classify` — zero-shot tag inference. Encodes 436 prompts of the form `"一张{label}的经典摄影作品"` once (cached), then dot-products against the image vector. 23 categories, top 3 per category with confidence ≥ 0.20 (falls back to top-1 if none clear). Tags carry `source: "clip-zero-shot"`.
 - `main.py` — FastAPI app with `docs_url=None, redoc_url=None` (no Swagger UI; internal only). Six `/internal/v1/*` endpoints.
 
 ### Frontend

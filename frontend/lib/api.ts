@@ -2,9 +2,11 @@ import type {
   AnalyzeResponse,
   PhotoListItem,
   PhotoMetadataRequest,
+  PhotoTagsPayload,
   PhotoTagsUpdateRequest,
   RecommendResponse,
-  TagSet,
+  TaxonomyPromotionRequest,
+  TaxonomyPromotionResponse,
 } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8080";
@@ -58,7 +60,7 @@ export async function addPhoto(image: File, metadata: PhotoMetadataRequest): Pro
   return { ...record, imageUrl: withBaseUrl(record.imageUrl) };
 }
 
-export async function updatePhotoTags(photoId: string, tags: TagSet): Promise<PhotoListItem> {
+export async function updatePhotoTags(photoId: string, tags: PhotoTagsPayload): Promise<PhotoListItem> {
   const body: PhotoTagsUpdateRequest = { tags };
   const record = await request<PhotoListItem>(`/api/v1/photos/${encodeURIComponent(photoId)}/tags`, {
     method: "PUT",
@@ -74,6 +76,14 @@ export async function deletePhoto(photoId: string): Promise<void> {
     const payload = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new Error(payload?.message ?? `请求失败（${response.status}）`);
   }
+}
+
+export async function promoteTaxonomyLabel(requestBody: TaxonomyPromotionRequest): Promise<TaxonomyPromotionResponse> {
+  return request<TaxonomyPromotionResponse>("/api/v1/taxonomy/promotions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(requestBody),
+  });
 }
 
 // --- Internal helpers ---

@@ -2,6 +2,8 @@ const MIN_WIDTH = 160;
 const MIN_HEIGHT = 120;
 const HIDE_DELAY_MS = 1500;
 const UNSUPPORTED_EXTENSIONS = /\.(gif|svg|svgz|avif)(?:[?#].*)?$/i;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const SUPPORTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 let host;
 let button;
@@ -93,6 +95,7 @@ function handleMouseOver(event) {
     imageUrl: eligible.src,
     pageUrl: location.href,
     referrer: location.href,
+    sourceKind: eligible.sourceKind,
   };
   setButtonState("idle");
   showButton(image);
@@ -113,7 +116,8 @@ async function handleCollectClick(event) {
 
   setButtonState("loading");
   try {
-    const response = await chrome.runtime.sendMessage({ type: "COLLECT_IMAGE", payload: activeTask });
+    const payload = await prepareCollectPayload(activeTask);
+    const response = await sendCollectMessage(payload);
     if (response?.status === "success") {
       setButtonState("success", `请求 ID：${response.requestId || "未知"}`);
       hideLater(HIDE_DELAY_MS);
@@ -126,8 +130,44 @@ async function handleCollectClick(event) {
       setButtonState("error", `${message}${requestId}`);
     }
   } catch (error) {
-    setButtonState("error", error?.message || "扩展后台无响应，请重试");
+    setButtonState("error", formatCollectError(error));
   }
+}
+
+async function prepareCollectPayload(task) {
+  if (task.sourceKind === "data") return task;
+
+  try {
+    const blob = await fetchBlobFromUrl(task.imageUrl, task.pageUrl);
+    return await buildBinaryPayload(task, blob);
+  } catch (error) {
+    if (task.sourceKind === "blob") throw error;
+    return task;
+  }
+}
+
+async function buildBinaryPayload(task, blob) {
+  if (!blob.size) throw new Error("图片文件为空");
+  if (blob.size > MAX_IMAGE_BYTES) throw new Error("图片超过 20 MB，后端不接受");
+
+  const imageType = normalizeContentType(blob.type) || await sniffBlobType(blob);
+  if (!SUPPORTED_TYPES.has(imageType)) {
+    throw new Error("仅支持 JPEG、PNG、WebP 图片；GIF、SVG、AVIF 暂不支持");
+  }
+  return {
+    ...task,
+    imageDataBase64: arrayBufferToBase64(await blob.arrayBuffer()),
+    imageType,
+  };
+}
+
+async function fetchBlobFromUrl(imageUrl, pageUrl) {
+  const response = await fetch(imageUrl, {
+    credentials: "include",
+    referrer: typeof pageUrl === "string" && pageUrl.startsWith("http") ? pageUrl : undefined,
+  });
+  if (!response.ok) throw new Error(`图片下载失败（${response.status}）`);
+  return response.blob();
 }
 
 function getEligibleImage(image) {
@@ -139,10 +179,11 @@ function getEligibleImage(image) {
   if (rect.width < MIN_WIDTH || rect.height < MIN_HEIGHT) return { ok: false, reason: "small" };
 
   const src = image.currentSrc || image.src;
-  if (!isHttpUrl(src)) return { ok: false, reason: "unsupported-url" };
-  if (UNSUPPORTED_EXTENSIONS.test(src)) return { ok: false, reason: "unsupported-format" };
+  const sourceKind = getSourceKind(src);
+  if (!sourceKind) return { ok: false, reason: "unsupported-url" };
+  if (sourceKind === "http" && UNSUPPORTED_EXTENSIONS.test(src)) return { ok: false, reason: "unsupported-format" };
 
-  return { ok: true, src };
+  return { ok: true, src, sourceKind };
 }
 
 function showButton(image) {
@@ -203,11 +244,85 @@ function findImage(target) {
   return target instanceof HTMLImageElement ? target : target.closest("img");
 }
 
-function isHttpUrl(value) {
+async function sendCollectMessage(payload) {
+  const runtime = getExtensionRuntime();
+  if (!runtime?.id || !runtime.sendMessage) {
+    throw new Error("EXTENSION_CONTEXT_INVALIDATED");
+  }
+
+  try {
+    const response = await runtime.sendMessage({ type: "COLLECT_IMAGE", payload });
+    const lastError = runtime.lastError;
+    if (lastError) throw new Error(lastError.message || "扩展后台无响应");
+    return response;
+  } catch (error) {
+    if (isExtensionContextInvalidated(error)) throw new Error("EXTENSION_CONTEXT_INVALIDATED");
+    throw error;
+  }
+}
+
+function getExtensionRuntime() {
+  if (typeof chrome !== "undefined" && chrome?.runtime) return chrome.runtime;
+  if (typeof browser !== "undefined" && browser?.runtime) return browser.runtime;
+  return null;
+}
+
+function isExtensionContextInvalidated(error) {
+  return /extension context\s*invalidated/i.test(error?.message || "");
+}
+
+function formatCollectError(error) {
+  if (error?.message === "EXTENSION_CONTEXT_INVALIDATED" || isExtensionContextInvalidated(error)) {
+    return "扩展已重新加载，请刷新当前网页后重试";
+  }
+  return error?.message || "扩展后台无响应，请重试";
+}
+
+function getSourceKind(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
+    if (url.protocol === "http:" || url.protocol === "https:") return "http";
+    if (url.protocol === "blob:") return "blob";
+    if (url.protocol === "data:") return "data";
   } catch (_error) {
-    return false;
+    return "";
   }
+  return "";
+}
+
+function normalizeContentType(value) {
+  return (value || "").split(";")[0].trim().toLowerCase();
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+async function sniffBlobType(blob) {
+  const header = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+  if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) return "image/jpeg";
+  if (startsWithBytes(header, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (header.length >= 12 && startsWithAscii(header, 0, "RIFF") && startsWithAscii(header, 8, "WEBP")) return "image/webp";
+  if (startsWithAscii(header, 0, "GIF")) return "image/gif";
+  return "";
+}
+
+function startsWithBytes(bytes, expected) {
+  if (bytes.length < expected.length) return false;
+  return expected.every((value, index) => bytes[index] === value);
+}
+
+function startsWithAscii(bytes, offset, text) {
+  if (bytes.length < offset + text.length) return false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+  }
+  return true;
 }

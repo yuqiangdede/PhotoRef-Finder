@@ -3,23 +3,45 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowLeft, ChevronDown, ChevronRight, ImagePlus, Loader2, Pencil, Plus, Trash2,
+  ArrowLeft, ChevronDown, ChevronRight, ImagePlus, Loader2, Pencil, Plus, Share2, Trash2,
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
-import { addPhoto, analyzePhoto, deletePhoto, listPhotos, updatePhotoTags } from "@/lib/api";
+import { addPhoto, analyzePhoto, deletePhoto, listPhotos, promoteTaxonomyLabel, updatePhotoTags } from "@/lib/api";
 import {
-  type AnalyzeResponse, type PhotoListItem, type PhotoMetadataRequest, type TagSet,
+  type AnalyzeResponse, type CategorizedTagSet, type PhotoListItem, type PhotoMetadataRequest, type PhotoTagsPayload,
+  type TaxonomyCategory, type TaxonomyPromotionResponse,
 } from "@/lib/types";
 import { useTaxonomy } from "@/lib/taxonomy";
 
 const MAX_BYTES = 20 * 1024 * 1024;
+const LIST_MODE_STORAGE_KEY = "photoref.manage.listMode";
 
 type ManageView = { kind: "list" } | { kind: "add" } | { kind: "edit"; photo: PhotoListItem };
+type ListMode = "detail" | "compact";
 type PhotoGroup = { key: string; label: string; photos: PhotoListItem[] };
+type FlatTagChip = { label: string; categoryKey?: string; categoryLabel?: string; kind: "auto" | "controlled" | "custom" };
+
+type TagDraft = {
+  auto: CategorizedTagSet | null;
+  categorized: Record<string, Set<string>>;
+  customs: Set<string>;
+  token: string | null;
+  edited: boolean;
+};
+
+type TagAction =
+  | { type: "SET_AUTO"; tags: CategorizedTagSet; token: string; categoryKeys: string[] }
+  | { type: "TOGGLE_CATEGORIZED"; category: string; label: string }
+  | { type: "REMOVE_CUSTOM"; label: string }
+  | { type: "ADD_CUSTOM"; label: string }
+  | { type: "PROMOTE_LOCAL"; category: string; label: string; sourceLabel?: string }
+  | { type: "RESET"; categoryKeys: string[] };
 
 export default function ManagePage() {
   const [view, setView] = useState<ManageView>({ kind: "list" });
+  const [listMode, setListMode] = useState<ListMode>("detail");
+  const [modeReady, setModeReady] = useState(false);
   const [photos, setPhotos] = useState<PhotoListItem[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -34,7 +56,20 @@ export default function ManagePage() {
     finally { setListLoading(false); }
   }
 
-  // Initial load: listLoading already defaults to true, so we only set state after the await.
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(LIST_MODE_STORAGE_KEY);
+      if (stored === "detail" || stored === "compact") setListMode(stored);
+    } finally {
+      setModeReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!modeReady) return;
+    window.localStorage.setItem(LIST_MODE_STORAGE_KEY, listMode);
+  }, [listMode, modeReady]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -95,12 +130,15 @@ export default function ManagePage() {
       </header>
 
       <section className="px-5 py-6 sm:px-8">
-        <div className="mb-5 flex items-end justify-between">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs uppercase tracking-[0.24em] text-muted">Library</p>
             <h2 className="mt-2 text-xl font-semibold">作品列表</h2>
           </div>
-          <p className="text-sm text-muted">{listLoading ? "加载中…" : `${photos.length} 张作品`}</p>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <ListModeToggle mode={listMode} onChange={setListMode} />
+            <p className="text-sm text-muted">{listLoading ? "加载中…" : `${photos.length} 张作品`}</p>
+          </div>
         </div>
 
         {deleteError ? <div className="mb-4 border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">{deleteError}</div> : null}
@@ -125,15 +163,13 @@ export default function ManagePage() {
         ) : (
           <div className="space-y-8">
             {photoGroups.map((group) => (
-              <section key={group.key}>
-                <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
-                  <h3 className="text-base font-semibold">{group.label}</h3>
-                  <span className="text-xs text-muted">{group.photos.length} 张</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                  {group.photos.map((photo) => <PhotoCard key={photo.id} photo={photo} onEditTags={() => setView({ kind: "edit", photo })} onDelete={() => setDeletingId(photo.id)} />)}
-                </div>
-              </section>
+              <PhotoGroupSection
+                key={group.key}
+                group={group}
+                mode={listMode}
+                onEditTags={(photo) => setView({ kind: "edit", photo })}
+                onDelete={(photo) => setDeletingId(photo.id)}
+              />
             ))}
           </div>
         )}
@@ -146,6 +182,145 @@ export default function ManagePage() {
         onConfirm={() => void confirmDelete()}
       />
     </main>
+  );
+}
+
+function ListModeToggle({ mode, onChange }: { mode: ListMode; onChange: (mode: ListMode) => void }) {
+  return (
+    <div className="inline-flex items-center rounded-full border border-line bg-paper p-1 text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => onChange("detail")}
+        aria-pressed={mode === "detail"}
+        className={`min-h-9 rounded-full px-3 transition ${
+          mode === "detail" ? "bg-ink text-paper" : "text-muted hover:text-ink"
+        }`}
+      >
+        详情模式
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange("compact")}
+        aria-pressed={mode === "compact"}
+        className={`min-h-9 rounded-full px-3 transition ${
+          mode === "compact" ? "bg-ink text-paper" : "text-muted hover:text-ink"
+        }`}
+      >
+        紧凑模式
+      </button>
+    </div>
+  );
+}
+
+function PhotoGroupSection({
+  group,
+  mode,
+  onEditTags,
+  onDelete,
+}: {
+  group: PhotoGroup;
+  mode: ListMode;
+  onEditTags: (photo: PhotoListItem) => void;
+  onDelete: (photo: PhotoListItem) => void;
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
+        <h3 className="text-base font-semibold">{group.label}</h3>
+        <span className="text-xs text-muted">{group.photos.length} 张</span>
+      </div>
+      <div
+        className={
+          mode === "compact"
+            ? "grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10"
+            : "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+        }
+      >
+        {group.photos.map((photo) =>
+          mode === "compact" ? (
+            <CompactPhotoCard
+              key={photo.id}
+              photo={photo}
+              onEditTags={() => onEditTags(photo)}
+              onDelete={() => onDelete(photo)}
+            />
+          ) : (
+            <DetailPhotoCard
+              key={photo.id}
+              photo={photo}
+              onEditTags={() => onEditTags(photo)}
+              onDelete={() => onDelete(photo)}
+            />
+          )
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DetailPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem; onEditTags: () => void; onDelete: () => void }) {
+  const tagPreview = flattenPayload(photo.tags).slice(0, 8);
+  return (
+    <article className="flex flex-col overflow-hidden border border-line bg-paper transition hover:bg-[#fffaf0]">
+      <div className="relative aspect-[4/3] overflow-hidden bg-line">
+        <Image src={photo.imageUrl} alt={photo.title} fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw" className="object-cover" />
+        <TagStatusPill status={photo.tagConfirmationStatus} />
+      </div>
+      <div className="flex flex-1 flex-col p-3">
+        <h3 className="text-sm font-semibold leading-5">{photo.title}</h3>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <p className="text-xs text-muted">{photo.photographer}{photo.yearText ? ` · ${photo.yearText}` : ""}</p>
+        </div>
+        {tagPreview.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {tagPreview.map((tag, index) => <span key={`${tag}-${index}`} className="border border-line bg-[#fffaf0] px-1.5 py-0.5 text-[11px]">{tag}</span>)}
+          </div>
+        ) : null}
+        <div className="mt-3 flex justify-end gap-1.5">
+          <button type="button" onClick={onEditTags} className="inline-flex min-h-8 items-center justify-center gap-1 border border-line px-2 text-[11px] text-muted transition hover:border-accent hover:text-accent">
+            <Pencil className="h-3.5 w-3.5" />编辑标签
+          </button>
+          <button type="button" onClick={onDelete} aria-label="删除作品" className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 border border-line px-2 text-[11px] text-muted transition hover:border-accent hover:text-accent">
+            <Trash2 className="h-3.5 w-3.5" />删除
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function CompactPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem; onEditTags: () => void; onDelete: () => void }) {
+  return (
+    <article className="group relative overflow-hidden border border-line bg-paper transition hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-sm">
+      <div className="relative aspect-square overflow-hidden bg-line">
+        <Image
+          src={photo.imageUrl}
+          alt={photo.title}
+          fill
+          sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 20vw, (max-width: 1280px) 12vw, 10vw"
+          className="object-cover transition duration-300 group-hover:scale-[1.03]"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/0 to-transparent opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100" />
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-2 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+          <button
+            type="button"
+            onClick={onEditTags}
+            aria-label={`编辑 ${photo.title} 标签`}
+            className="pointer-events-auto inline-flex h-8 w-8 items-center justify-center rounded-full bg-paper/95 text-ink shadow-sm ring-1 ring-black/5 transition hover:bg-accent hover:text-paper"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`删除 ${photo.title}`}
+            className="pointer-events-auto inline-flex h-8 w-8 items-center justify-center rounded-full bg-paper/95 text-ink shadow-sm ring-1 ring-black/5 transition hover:bg-accent hover:text-paper"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -183,35 +358,16 @@ function dateLabel(key: string): string {
   return `${year}年${month}月${day}日`;
 }
 
-function PhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem; onEditTags: () => void; onDelete: () => void }) {
-  const tagPreview = Object.values(photo.tags).flat().slice(0, 8);
+function TagStatusPill({ status }: { status: PhotoListItem["tagConfirmationStatus"] }) {
+  const confirmed = status === "CONFIRMED";
   return (
-    <article className="flex flex-col overflow-hidden border border-line bg-paper transition hover:bg-[#fffaf0]">
-      <div className="relative aspect-[4/3] overflow-hidden bg-line">
-        <Image src={photo.imageUrl} alt={photo.title} fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw" className="object-cover" />
-      </div>
-      <div className="flex flex-1 flex-col p-3">
-        <h3 className="text-sm font-semibold leading-5">{photo.title}</h3>
-        <p className="mt-1 text-xs text-muted">{photo.photographer}{photo.yearText ? ` · ${photo.yearText}` : ""}</p>
-        {tagPreview.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {tagPreview.map((tag, index) => <span key={`${tag}-${index}`} className="border border-line bg-[#fffaf0] px-1.5 py-0.5 text-[11px]">{tag}</span>)}
-          </div>
-        ) : null}
-        <div className="mt-3 flex justify-end gap-1.5">
-          <button type="button" onClick={onEditTags} className="inline-flex min-h-8 items-center justify-center gap-1 border border-line px-2 text-[11px] text-muted transition hover:border-accent hover:text-accent">
-            <Pencil className="h-3.5 w-3.5" />编辑标签
-          </button>
-          <button type="button" onClick={onDelete} aria-label="删除作品" className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 border border-line px-2 text-[11px] text-muted transition hover:border-accent hover:text-accent">
-            <Trash2 className="h-3.5 w-3.5" />删除
-          </button>
-        </div>
-      </div>
-    </article>
+    <span className={`absolute left-2 top-2 rounded-full border px-2 py-1 text-[11px] font-medium tracking-wide shadow-sm ${
+      confirmed ? "border-emerald-700/20 bg-emerald-50/95 text-emerald-800" : "border-amber-700/20 bg-amber-50/95 text-amber-800"
+    }`}>
+      {confirmed ? "已确认" : "未确认"}
+    </span>
   );
 }
-
-// --- Delete confirmation (native dialog; bottom-sheet styling on mobile via CSS) ---
 
 function DeleteConfirmDialog({ open, photo, onCancel, onConfirm }: {
   open: boolean; photo: PhotoListItem | null; onCancel: () => void; onConfirm: () => void;
@@ -239,14 +395,6 @@ function DeleteConfirmDialog({ open, photo, onCancel, onConfirm }: {
 
 // --- Add view ---
 
-type TagState = { auto: TagSet | null; selected: Record<string, Set<string>>; custom: Record<string, Set<string>>; token: string | null };
-type TagAction =
-  | { type: "SET_AUTO"; tags: TagSet; token: string }
-  | { type: "TOGGLE"; category: string; label: string }
-  | { type: "ADD_CUSTOM"; category: string; label: string }
-  | { type: "REMOVE_CUSTOM"; category: string; label: string }
-  | { type: "RESET" };
-
 function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const { categories, loaded: taxonomyLoaded, error: taxonomyError } = useTaxonomy();
   const categoryKeys = useMemo(() => categories.map((c) => c.key), [categories]);
@@ -265,56 +413,12 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [customDrafts, setCustomDrafts] = useState<Record<string, string>>({});
+  const [customDraft, setCustomDraft] = useState("");
   const analyzeRequestRef = useRef(0);
 
-  function emptySelected(keys: string[]): Record<string, Set<string>> {
-    const out: Record<string, Set<string>> = {};
-    keys.forEach((c) => { out[c] = new Set<string>(); });
-    return out;
-  }
-
-  function tagReducer(state: TagState, action: TagAction): TagState {
-    switch (action.type) {
-      case "SET_AUTO": {
-        const keys = categoryKeys.length ? categoryKeys : Object.keys(action.tags);
-        const selected = emptySelected(keys);
-        keys.forEach((cat) => { (action.tags[cat] ?? []).forEach((label) => selected[cat].add(label)); });
-        return { auto: action.tags, selected, custom: emptySelected(keys), token: action.token };
-      }
-      case "TOGGLE": {
-        const next = { ...state.selected, [action.category]: new Set(state.selected[action.category] ?? new Set()) };
-        const custom = { ...state.custom, [action.category]: new Set(state.custom[action.category] ?? new Set()) };
-        if (next[action.category].has(action.label)) {
-          next[action.category].delete(action.label);
-          custom[action.category].delete(action.label);
-        } else next[action.category].add(action.label);
-        return { ...state, selected: next, custom };
-      }
-      case "ADD_CUSTOM": {
-        const clean = action.label.trim();
-        if (!clean) return state;
-        const next = { ...state.selected, [action.category]: new Set(state.selected[action.category] ?? new Set()) };
-        const custom = { ...state.custom, [action.category]: new Set(state.custom[action.category] ?? new Set()) };
-        next[action.category].add(clean);
-        custom[action.category].add(clean);
-        return { ...state, selected: next, custom };
-      }
-      case "REMOVE_CUSTOM": {
-        const next = { ...state.selected, [action.category]: new Set(state.selected[action.category] ?? new Set()) };
-        const custom = { ...state.custom, [action.category]: new Set(state.custom[action.category] ?? new Set()) };
-        next[action.category].delete(action.label);
-        custom[action.category].delete(action.label);
-        return { ...state, selected: next, custom };
-      }
-      case "RESET":
-        return { auto: null, selected: emptySelected(categoryKeys), custom: emptySelected(categoryKeys), token: null };
-      default:
-        return state;
-    }
-  }
-
-  const [tag, dispatch] = useReducer(tagReducer, { auto: null, selected: {}, custom: {}, token: null });
+  const [tag, dispatch] = useReducer(tagReducer, createEmptyDraft([]));
+  const chips = useMemo(() => buildChips(tag, categories), [tag, categories]);
+  const suggestions = useMemo(() => buildSuggestions(categories, tag), [categories, tag]);
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
@@ -324,8 +428,8 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
     analyzeRequestRef.current += 1;
     setFile(null);
     setPreview(null);
-    dispatch({ type: "RESET" });
-    setCustomDrafts({});
+    dispatch({ type: "RESET", categoryKeys });
+    setCustomDraft("");
     setAnalyzeError(null);
     setSubmitError(null);
     setTagsOpen(false);
@@ -354,14 +458,14 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
   async function analyze(targetFile = file, requestId = analyzeRequestRef.current + 1) {
     if (!targetFile) { setAnalyzeError("请先选择一张图片。"); return; }
     analyzeRequestRef.current = requestId;
-    dispatch({ type: "RESET" });
-    setCustomDrafts({});
+    dispatch({ type: "RESET", categoryKeys });
+    setCustomDraft("");
     setTagsOpen(false);
     setAnalyzing(true); setAnalyzeError(null);
     try {
       const result: AnalyzeResponse = await analyzePhoto(targetFile);
       if (analyzeRequestRef.current !== requestId) return;
-      dispatch({ type: "SET_AUTO", tags: result.tags, token: result.token });
+      dispatch({ type: "SET_AUTO", tags: result.tags, token: result.token, categoryKeys });
       setTagsOpen(true);
     } catch (cause) {
       if (analyzeRequestRef.current !== requestId) return;
@@ -378,15 +482,10 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
     if (!tag.token) return setSubmitError("请等待图片自动分析完成，或点击「重新分析」生成标签。");
     setSubmitting(true); setSubmitError(null);
     try {
-      const manualTags: Record<string, string[]> = {};
-      categoryKeys.forEach((cat) => {
-        const labels = Array.from(tag.selected[cat] ?? new Set());
-        if (labels.length) manualTags[cat] = labels;
-      });
       const metadata: PhotoMetadataRequest = {
         title: title.trim(), photographer: photographer.trim(), description: description.trim(),
         yearText: yearText.trim() || undefined, sourceUrl: sourceUrl.trim() || undefined,
-        copyrightStatus: copyrightStatus.trim() || undefined, manualTags, analysisToken: tag.token,
+        copyrightStatus: copyrightStatus.trim() || undefined, manualTags: dumpDraft(tag), analysisToken: tag.token, tagsEdited: tag.edited,
       };
       await addPhoto(file, metadata);
       onSaved();
@@ -413,7 +512,6 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
 
       <section className="px-5 py-6 sm:px-8">
         <form onSubmit={submit} className="mx-auto max-w-3xl space-y-6">
-          {/* Image upload + preview (click or drag-and-drop) */}
           <div
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
@@ -434,7 +532,6 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
             </label>
           </div>
 
-          {/* Metadata fields */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Field label="标题" required><input value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="例如 地下车库" /></Field>
             <Field label="摄影师" required><input value={photographer} onChange={(e) => setPhotographer(e.target.value)} className={inputCls} placeholder="例如 Dorothea Lange" /></Field>
@@ -444,50 +541,38 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
             <Field label="描述" required full><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={`${inputCls} resize-none leading-7`} placeholder="一句话描述画面内容，用于生成 caption 与检索向量。" /></Field>
           </div>
 
-          {/* The analyze response is a flat category -> labels map, matching the rest of the public API.
-              Custom labels live only inside this draft + the saved photo record, not in taxonomy.yml. */}
           <div className="border-t border-line pt-5">
             <button type="button" onClick={() => void analyze()} disabled={!file || analyzing} className="inline-flex min-h-11 items-center gap-2 border border-ink px-4 text-sm font-medium transition hover:bg-ink hover:text-paper disabled:opacity-50">
               {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <SparklesSmall />} {analyzing ? "正在分析图片特征…（可能需要 1–3 分钟）" : tag.auto ? "重新分析图片" : "重新分析"}
             </button>
             {file && !tag.auto && !analyzing && !analyzeError ? <p className="mt-3 text-xs text-muted">选图后会自动分析；如长时间无结果，可点击重新分析。</p> : null}
             {analyzeError ? <p className="mt-3 text-sm text-accent">{analyzeError}</p> : null}
-            {tag.auto ? <p className="mt-3 text-xs text-muted">CLIP 已自动打标，可在下方增删标签。保存时将复用本次分析结果，无需再次推理。</p> : null}
+            {tag.auto ? <p className="mt-3 text-xs text-muted">CLIP 已自动打标，可在下方以平铺方式增删标签。保存时将复用本次分析结果，无需再次推理。</p> : null}
           </div>
 
-          {/* Tag editor (collapsible) */}
           {(() => {
-            const auto = tag.auto;
-            if (!auto) return null;
+            if (!tag.auto) return null;
             if (taxonomyError) return <div className="border-t border-line pt-5 text-sm text-accent">标签分类加载失败：{taxonomyError}</div>;
             if (!taxonomyLoaded) return <div className="border-t border-line pt-5 text-sm text-muted">正在加载标签分类…</div>;
             return (
               <div className="border-t border-line pt-5">
                 <button type="button" onClick={() => setTagsOpen((v) => !v)} className="flex w-full items-center justify-between text-sm font-medium">
-                  <span>编辑标签（{categoryKeys.filter((c) => (tag.selected[c]?.size ?? 0) > 0).length}/{categoryKeys.length} 类已选）</span>
+                  <span>编辑标签（已选 {chips.length} 个，其中自定义 {tag.customs.size} 个）</span>
                   {tagsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                 </button>
                 {tagsOpen ? (
-                  <div className="mt-4 space-y-4">
-                    {categories.map((catDef) => (
-                      <CategoryEditor
-                        key={catDef.key}
-                        tagList={catDef.tags}
-                        displayLabel={catDef.label}
-                        selected={tag.selected[catDef.key] ?? new Set<string>()}
-                        customLabels={Array.from(tag.custom[catDef.key] ?? new Set<string>())}
-                        autoSet={auto[catDef.key] ?? []}
-                        draft={customDrafts[catDef.key] ?? ""}
-                        onDraftChange={(value) => setCustomDrafts((curr) => ({ ...curr, [catDef.key]: value }))}
-                        onToggle={(label) => dispatch({ type: "TOGGLE", category: catDef.key, label })}
-                        onAddCustom={(label) => {
-                          dispatch({ type: "ADD_CUSTOM", category: catDef.key, label });
-                          setCustomDrafts((curr) => ({ ...curr, [catDef.key]: "" }));
-                        }}
-                        onRemoveCustom={(label) => dispatch({ type: "REMOVE_CUSTOM", category: catDef.key, label })}
-                      />
-                    ))}
-                  </div>
+                  <FlatTagEditor
+                    chips={chips}
+                    suggestions={suggestions}
+                    customDraft={customDraft}
+                    onDraftChange={setCustomDraft}
+                    onAddCustom={(label) => { dispatch({ type: "ADD_CUSTOM", label }); setCustomDraft(""); }}
+                    onToggleCategorized={(category, label) => dispatch({ type: "TOGGLE_CATEGORIZED", category, label })}
+                    onRemoveChip={(chip) => {
+                      if (chip.kind === "custom") dispatch({ type: "REMOVE_CUSTOM", label: chip.label });
+                      else if (chip.categoryKey) dispatch({ type: "TOGGLE_CATEGORIZED", category: chip.categoryKey, label: chip.label });
+                    }}
+                  />
                 ) : null}
               </div>
             );
@@ -507,11 +592,13 @@ function AddView({ onBack, onSaved }: { onBack: () => void; onSaved: () => void 
   );
 }
 
+// --- Edit tags ---
+
 function EditTagsView({ photo, onBack, onSaved }: { photo: PhotoListItem; onBack: () => void; onSaved: (updated: PhotoListItem) => void }) {
-  const { categories, tagMap, loaded: taxonomyLoaded, error: taxonomyError } = useTaxonomy();
+  const { categories, loaded: taxonomyLoaded, error: taxonomyError, reload } = useTaxonomy();
 
   if (taxonomyLoaded && !taxonomyError) {
-    return <EditTagsForm key={photo.id} photo={photo} categories={categories} tagMap={tagMap} onBack={onBack} onSaved={onSaved} />;
+    return <EditTagsForm key={photo.id} photo={photo} categories={categories} reloadTaxonomy={reload} onBack={onBack} onSaved={onSaved} />;
   }
 
   return (
@@ -522,72 +609,25 @@ function EditTagsView({ photo, onBack, onSaved }: { photo: PhotoListItem; onBack
   );
 }
 
-function initialEditTagState(photo: PhotoListItem, categoryKeys: string[], tagMap: Record<string, string[]>) {
-  const selected: Record<string, Set<string>> = {};
-  const custom: Record<string, Set<string>> = {};
-  categoryKeys.forEach((category) => {
-    const controlled = new Set(tagMap[category] ?? []);
-    const labels = photo.tags[category] ?? [];
-    selected[category] = new Set(labels);
-    custom[category] = new Set(labels.filter((label) => !controlled.has(label)));
-  });
-  return { selected, custom };
-}
-
-function EditTagsForm({ photo, categories, tagMap, onBack, onSaved }: {
-  photo: PhotoListItem; categories: { key: string; label: string; tags: string[] }[]; tagMap: Record<string, string[]>;
-  onBack: () => void; onSaved: (updated: PhotoListItem) => void;
+function EditTagsForm({ photo, categories, reloadTaxonomy, onBack, onSaved }: {
+  photo: PhotoListItem; categories: TaxonomyCategory[]; reloadTaxonomy: () => Promise<void>; onBack: () => void; onSaved: (updated: PhotoListItem) => void;
 }) {
   const categoryKeys = useMemo(() => categories.map((c) => c.key), [categories]);
-  const initial = useMemo(() => initialEditTagState(photo, categoryKeys, tagMap), [photo, categoryKeys, tagMap]);
-  const [selected, setSelected] = useState<Record<string, Set<string>>>(() => initial.selected);
-  const [custom, setCustom] = useState<Record<string, Set<string>>>(() => initial.custom);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [tag, dispatch] = useReducer(tagReducer, initialDraftFromPhoto(photo, categoryKeys));
+  const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  function toggle(category: string, label: string) {
-    setSelected((curr) => {
-      const next = { ...curr, [category]: new Set(curr[category] ?? new Set()) };
-      if (next[category].has(label)) next[category].delete(label);
-      else next[category].add(label);
-      return next;
-    });
-  }
-
-  function addCustom(category: string, label: string) {
-    const clean = label.trim();
-    if (!clean) return;
-    setSelected((curr) => ({ ...curr, [category]: new Set([...(curr[category] ?? new Set()), clean]) }));
-    if (!(tagMap[category] ?? []).includes(clean)) {
-      setCustom((curr) => ({ ...curr, [category]: new Set([...(curr[category] ?? new Set()), clean]) }));
-    }
-    setDrafts((curr) => ({ ...curr, [category]: "" }));
-  }
-
-  function removeCustom(category: string, label: string) {
-    setSelected((curr) => {
-      const next = { ...curr, [category]: new Set(curr[category] ?? new Set()) };
-      next[category].delete(label);
-      return next;
-    });
-    setCustom((curr) => {
-      const next = { ...curr, [category]: new Set(curr[category] ?? new Set()) };
-      next[category].delete(label);
-      return next;
-    });
-  }
+  const [promotionNotice, setPromotionNotice] = useState<string | null>(null);
+  const [promotion, setPromotion] = useState<{ label: string; categoryKey: string } | null>(null);
+  const [promoting, setPromoting] = useState(false);
+  const chips = useMemo(() => buildChips(tag, categories), [tag, categories]);
+  const suggestions = useMemo(() => buildSuggestions(categories, tag), [categories, tag]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true); setError(null);
     try {
-      const tags: TagSet = {};
-      categoryKeys.forEach((category) => {
-        const labels = Array.from(selected[category] ?? new Set());
-        if (labels.length) tags[category] = labels;
-      });
-      onSaved(await updatePhotoTags(photo.id, tags));
+      onSaved(await updatePhotoTags(photo.id, dumpDraft(tag)));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存标签失败，请稍后重试。");
     } finally {
@@ -595,28 +635,43 @@ function EditTagsForm({ photo, categories, tagMap, onBack, onSaved }: {
     }
   }
 
+  async function confirmPromotion() {
+    if (!promotion) return;
+    setPromoting(true); setError(null); setPromotionNotice(null);
+    try {
+      const result = await promoteTaxonomyLabel({ categoryKey: promotion.categoryKey, label: promotion.label, sourcePhotoId: photo.id });
+      await reloadTaxonomy();
+      dispatch({ type: "PROMOTE_LOCAL", category: result.categoryKey, label: result.label, sourceLabel: promotion.label });
+      setPromotionNotice(promotionMessage(result));
+      setPromotion(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "升级共享 taxonomy 失败，请稍后重试。");
+    } finally {
+      setPromoting(false);
+    }
+  }
+
   return (
     <EditTagsShell photo={photo} onBack={onBack}>
       <form onSubmit={submit} className="space-y-6">
         <div className="space-y-4 border-t border-line pt-5">
-          <p className="text-sm font-medium">编辑标签（{categoryKeys.filter((c) => (selected[c]?.size ?? 0) > 0).length}/{categoryKeys.length} 类已选）</p>
-          {categories.map((catDef) => (
-            <CategoryEditor
-              key={catDef.key}
-              tagList={catDef.tags}
-              displayLabel={catDef.label}
-              selected={selected[catDef.key] ?? new Set<string>()}
-              customLabels={Array.from(custom[catDef.key] ?? new Set<string>())}
-              autoSet={[]}
-              draft={drafts[catDef.key] ?? ""}
-              onDraftChange={(value) => setDrafts((curr) => ({ ...curr, [catDef.key]: value }))}
-              onToggle={(label) => toggle(catDef.key, label)}
-              onAddCustom={(label) => addCustom(catDef.key, label)}
-              onRemoveCustom={(label) => removeCustom(catDef.key, label)}
-            />
-          ))}
+          <p className="text-sm font-medium">编辑标签（已选 {chips.length} 个，其中自定义 {tag.customs.size} 个）</p>
+          <FlatTagEditor
+            chips={chips}
+            suggestions={suggestions}
+            customDraft={draft}
+            onDraftChange={setDraft}
+            onAddCustom={(label) => { dispatch({ type: "ADD_CUSTOM", label }); setDraft(""); }}
+            onToggleCategorized={(category, label) => dispatch({ type: "TOGGLE_CATEGORIZED", category, label })}
+            onRemoveChip={(chip) => {
+              if (chip.kind === "custom") dispatch({ type: "REMOVE_CUSTOM", label: chip.label });
+              else if (chip.categoryKey) dispatch({ type: "TOGGLE_CATEGORIZED", category: chip.categoryKey, label: chip.label });
+            }}
+            onPromoteCustom={(label) => setPromotion({ label, categoryKey: categories[0]?.key ?? "" })}
+          />
         </div>
 
+        {promotionNotice ? <div className="border border-emerald-700/20 bg-emerald-50 p-4 text-sm text-emerald-800">{promotionNotice}</div> : null}
         {error ? <div className="border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">{error}</div> : null}
 
         <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:justify-end">
@@ -626,6 +681,14 @@ function EditTagsForm({ photo, categories, tagMap, onBack, onSaved }: {
           </button>
         </div>
       </form>
+      <PromotionDialog
+        promotion={promotion}
+        categories={categories}
+        submitting={promoting}
+        onChange={(categoryKey) => setPromotion((curr) => curr ? { ...curr, categoryKey } : curr)}
+        onCancel={() => setPromotion(null)}
+        onConfirm={() => void confirmPromotion()}
+      />
     </EditTagsShell>
   );
 }
@@ -655,7 +718,7 @@ function EditTagsShell({ photo, onBack, children }: { photo: PhotoListItem; onBa
                 <p className="text-xs uppercase tracking-[0.2em] text-muted">Photo</p>
                 <h2 className="mt-1 font-semibold leading-6">{photo.title}</h2>
                 <p className="mt-1 text-sm text-muted">{photo.photographer}{photo.yearText ? ` · ${photo.yearText}` : ""}</p>
-                <p className="mt-3 text-xs leading-5 text-muted">只调整这张照片的标签；自定义标签不会写入共享 taxonomy。</p>
+                <p className="mt-3 text-xs leading-5 text-muted">可先按照片级编辑自定义标签；只有点“升为共享”时，标签才会写入共享 taxonomy。</p>
               </div>
             </div>
           </aside>
@@ -665,65 +728,246 @@ function EditTagsShell({ photo, onBack, children }: { photo: PhotoListItem; onBa
   );
 }
 
-function CategoryEditor({ tagList, displayLabel, selected, customLabels, autoSet, draft, onDraftChange, onToggle, onAddCustom, onRemoveCustom }: {
-  tagList: string[]; displayLabel: string; selected: Set<string>; customLabels: string[]; autoSet: string[];
-  draft: string; onDraftChange: (value: string) => void; onToggle: (label: string) => void; onAddCustom: (label: string) => void;
-  onRemoveCustom: (label: string) => void;
+function FlatTagEditor({ chips, suggestions, customDraft, onDraftChange, onAddCustom, onToggleCategorized, onRemoveChip, onPromoteCustom }: {
+  chips: FlatTagChip[];
+  suggestions: FlatTagChip[];
+  customDraft: string;
+  onDraftChange: (value: string) => void;
+  onAddCustom: (label: string) => void;
+  onToggleCategorized: (category: string, label: string) => void;
+  onRemoveChip: (chip: FlatTagChip) => void;
+  onPromoteCustom?: (label: string) => void;
 }) {
+  const suggestionGroups = groupSuggestions(suggestions);
   return (
-    <div>
-      <p className="mb-2 text-xs font-medium text-muted">{displayLabel}</p>
-      <div className="flex flex-wrap gap-1.5">
-        {tagList.map((label) => {
-          const on = selected.has(label);
-          const auto = autoSet.includes(label);
-          return (
-            <button type="button" key={label} onClick={() => onToggle(label)}
-              className={`px-2.5 py-1 text-xs transition ${on ? "bg-ink text-paper" : "border border-line text-muted hover:border-accent hover:text-accent"}`}>
-              {label}{auto && !on ? " ·自动" : ""}
-            </button>
-          );
-        })}
+    <div className="mt-4 space-y-4">
+      <div>
+        <p className="mb-2 text-xs font-medium text-muted">当前标签</p>
+        {chips.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {chips.map((chip) => <TagChip key={chipKey(chip)} chip={chip} onRemove={() => onRemoveChip(chip)} onPromoteCustom={onPromoteCustom} />)}
+          </div>
+        ) : <p className="text-sm text-muted">暂无标签。</p>}
       </div>
-      {/* Custom labels are photo-scoped. They are shown here and persisted with the photo,
-          but they do not mutate the shared core taxonomy from config/taxonomy.yml. */}
-      {customLabels.length > 0 ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {customLabels.map((label) => (
-            <button
-              type="button"
-              key={label}
-              onClick={() => onRemoveCustom(label)}
-              className="border border-accent/50 bg-[#fffaf0] px-2.5 py-1 text-xs text-accent transition hover:bg-accent hover:text-paper"
-            >
-              {label} ·自定义
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="mt-3 flex gap-2">
+      <div className="flex gap-2">
         <input
-          value={draft}
+          value={customDraft}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              onAddCustom(draft);
+              onAddCustom(customDraft);
             }
           }}
           className="min-h-10 flex-1 border border-line bg-[#fffaf0] px-3 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
-          placeholder="新增自定义标签"
+          placeholder="新增自定义标签，不需要先选分类"
         />
-        <button
-          type="button"
-          onClick={() => onAddCustom(draft)}
-          className="min-h-10 border border-line px-3 text-xs transition hover:border-accent hover:text-accent"
-        >
-          添加
-        </button>
+        <button type="button" onClick={() => onAddCustom(customDraft)} className="min-h-10 border border-line px-3 text-xs transition hover:border-accent hover:text-accent">添加</button>
       </div>
+      {suggestionGroups.length > 0 ? (
+        <div>
+          <p className="mb-2 text-xs font-medium text-muted">共享标签候选（按分类）</p>
+          <div className="max-h-72 space-y-3 overflow-y-auto border border-line/60 bg-[#fffaf0]/40 p-3">
+            {suggestionGroups.map((group) => (
+              <section key={group.key}>
+                <div className="mb-1.5 flex items-baseline gap-2">
+                  <h4 className="text-xs font-medium text-ink">{group.label}</h4>
+                  <span className="text-[10px] text-muted">{group.items.length}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {group.items.map((chip) => (
+                    <button key={chipKey(chip)} type="button" onClick={() => chip.categoryKey && onToggleCategorized(chip.categoryKey, chip.label)} className="border border-line px-2.5 py-1 text-xs text-muted transition hover:border-accent hover:text-accent">
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function TagChip({ chip, onRemove, onPromoteCustom }: { chip: FlatTagChip; onRemove: () => void; onPromoteCustom?: (label: string) => void }) {
+  const custom = chip.kind === "custom";
+  return (
+    <span className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-xs ${custom ? "border-accent/50 bg-[#fffaf0] text-accent" : "border-ink bg-ink text-paper"}`} title={chip.categoryLabel}>
+      {chip.label}{chip.kind === "auto" ? " ·自动" : custom ? " ·自定义" : ""}
+      <button type="button" onClick={onRemove} className="ml-1 rounded-full px-1 transition hover:bg-paper/20" aria-label={`删除 ${chip.label}`}>×</button>
+      {custom && onPromoteCustom ? (
+        <button type="button" onClick={() => onPromoteCustom(chip.label)} className="ml-1 inline-flex items-center gap-1 border-l border-accent/30 pl-1.5 text-[11px] transition hover:text-ink">
+          <Share2 className="h-3 w-3" />升为共享
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function PromotionDialog({ promotion, categories, submitting, onChange, onCancel, onConfirm }: {
+  promotion: { label: string; categoryKey: string } | null;
+  categories: TaxonomyCategory[];
+  submitting: boolean;
+  onChange: (categoryKey: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (promotion && !node.open) node.showModal();
+    if (!promotion && node.open) node.close();
+  }, [promotion]);
+  return (
+    <dialog ref={ref} onClose={onCancel} className="m-auto w-full max-w-lg border-0 bg-transparent p-0 backdrop:bg-ink/40">
+      <div className="border border-line bg-paper p-5 shadow-lg">
+        <h3 className="text-lg font-semibold">升为共享标签</h3>
+        <p className="mt-2 text-sm leading-6 text-muted">请选择「{promotion?.label}」要加入的共享 taxonomy 分类。只有确认后才会写入全局词表。</p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          {categories.map((category) => (
+            <label key={category.key} className={`flex cursor-pointer items-center gap-2 border p-3 text-sm transition ${promotion?.categoryKey === category.key ? "border-accent bg-[#fffaf0]" : "border-line hover:border-accent"}`}>
+              <input type="radio" name="promotion-category" checked={promotion?.categoryKey === category.key} onChange={() => onChange(category.key)} />
+              <span>{category.label}</span>
+              <span className="ml-auto text-xs text-muted">{category.tags.length}</span>
+            </label>
+          ))}
+        </div>
+        <div className="mt-5 flex gap-3">
+          <button type="button" onClick={onCancel} disabled={submitting} className="min-h-11 flex-1 border border-line px-4 text-sm transition hover:bg-[#fffaf0] disabled:opacity-50">取消</button>
+          <button type="button" onClick={onConfirm} disabled={submitting || !promotion?.categoryKey} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 bg-ink px-4 text-sm font-medium text-paper transition hover:bg-accent disabled:opacity-50">
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{submitting ? "升级中…" : "确认升级"}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+// --- Tag helpers ---
+
+function tagReducer(state: TagDraft, action: TagAction): TagDraft {
+  switch (action.type) {
+    case "SET_AUTO": {
+      const categorized = emptyCategorized(action.categoryKeys.length ? action.categoryKeys : Object.keys(action.tags));
+      Object.entries(action.tags).forEach(([category, labels]) => {
+        categorized[category] = new Set(labels);
+      });
+      return { auto: action.tags, categorized, customs: new Set(), token: action.token, edited: false };
+    }
+    case "TOGGLE_CATEGORIZED": {
+      const categorized = { ...state.categorized, [action.category]: new Set(state.categorized[action.category] ?? new Set()) };
+      if (categorized[action.category].has(action.label)) categorized[action.category].delete(action.label);
+      else categorized[action.category].add(action.label);
+      return { ...state, categorized, edited: true };
+    }
+    case "ADD_CUSTOM": {
+      const clean = action.label.trim();
+      if (!clean || hasLabel(state, clean)) return state;
+      return { ...state, customs: new Set([...state.customs, clean]), edited: true };
+    }
+    case "REMOVE_CUSTOM": {
+      const customs = new Set(state.customs);
+      customs.delete(action.label);
+      return { ...state, customs, edited: true };
+    }
+    case "PROMOTE_LOCAL": {
+      const customs = new Set(state.customs);
+      customs.delete(action.sourceLabel ?? action.label);
+      customs.delete(action.label);
+      const categorized = { ...state.categorized, [action.category]: new Set(state.categorized[action.category] ?? new Set()) };
+      categorized[action.category].add(action.label);
+      return { ...state, categorized, customs };
+    }
+    case "RESET":
+      return createEmptyDraft(action.categoryKeys);
+    default:
+      return state;
+  }
+}
+
+function createEmptyDraft(categoryKeys: string[]): TagDraft {
+  return { auto: null, categorized: emptyCategorized(categoryKeys), customs: new Set(), token: null, edited: false };
+}
+
+function emptyCategorized(keys: string[]): Record<string, Set<string>> {
+  const out: Record<string, Set<string>> = {};
+  keys.forEach((key) => { out[key] = new Set<string>(); });
+  return out;
+}
+
+function initialDraftFromPhoto(photo: PhotoListItem, categoryKeys: string[]): TagDraft {
+  const payload = normalizePayload(photo.tags);
+  const categorized = emptyCategorized([...new Set([...categoryKeys, ...Object.keys(payload.categorized)])]);
+  Object.entries(payload.categorized).forEach(([category, labels]) => { categorized[category] = new Set(labels); });
+  return { auto: null, categorized, customs: new Set(payload.customs), token: null, edited: false };
+}
+
+function dumpDraft(tag: TagDraft): PhotoTagsPayload {
+  const categorized: CategorizedTagSet = {};
+  Object.entries(tag.categorized).forEach(([category, labels]) => {
+    const values = Array.from(labels).map((label) => label.trim()).filter(Boolean);
+    if (values.length) categorized[category] = values;
+  });
+  return { categorized, customs: Array.from(tag.customs).map((label) => label.trim()).filter(Boolean) };
+}
+
+function normalizePayload(value: PhotoTagsPayload | CategorizedTagSet): PhotoTagsPayload {
+  if ("categorized" in value || "customs" in value) {
+    const payload = value as PhotoTagsPayload;
+    return { categorized: payload.categorized ?? {}, customs: payload.customs ?? [] };
+  }
+  return { categorized: value as CategorizedTagSet, customs: [] };
+}
+
+function flattenPayload(value: PhotoTagsPayload | CategorizedTagSet): string[] {
+  const payload = normalizePayload(value);
+  return [...Object.values(payload.categorized).flat(), ...payload.customs];
+}
+
+function buildChips(tag: TagDraft, categories: TaxonomyCategory[]): FlatTagChip[] {
+  const byKey = new Map(categories.map((category) => [category.key, category.label]));
+  const chips: FlatTagChip[] = [];
+  Object.entries(tag.categorized).forEach(([category, labels]) => {
+    labels.forEach((label) => {
+      chips.push({
+        label,
+        categoryKey: category,
+        categoryLabel: byKey.get(category) ?? category,
+        kind: tag.auto?.[category]?.includes(label) ? "auto" : "controlled",
+      });
+    });
+  });
+  tag.customs.forEach((label) => chips.push({ label, kind: "custom" }));
+  return chips.sort((left, right) => left.label.localeCompare(right.label, "zh-Hans-CN"));
+}
+
+function buildSuggestions(categories: TaxonomyCategory[], tag: TagDraft): FlatTagChip[] {
+  return categories.flatMap((category) => category.tags
+    .filter((label) => !(tag.categorized[category.key]?.has(label)))
+    .map((label) => ({ label, categoryKey: category.key, categoryLabel: category.label, kind: "controlled" as const })));
+}
+
+function groupSuggestions(suggestions: FlatTagChip[]): { key: string; label: string; items: FlatTagChip[] }[] {
+  const groups = new Map<string, { key: string; label: string; items: FlatTagChip[] }>();
+  suggestions.forEach((chip) => {
+    const key = chip.categoryKey ?? "uncategorized";
+    const group = groups.get(key) ?? { key, label: chip.categoryLabel ?? key, items: [] };
+    group.items.push(chip);
+    groups.set(key, group);
+  });
+  return Array.from(groups.values());
+}
+
+function hasLabel(tag: TagDraft, label: string): boolean {
+  const clean = label.trim();
+  if (Array.from(tag.customs).some((value) => value === clean)) return true;
+  return Object.values(tag.categorized).some((labels) => labels.has(clean));
+}
+
+function chipKey(chip: FlatTagChip): string {
+  return `${chip.kind}:${chip.categoryKey ?? "custom"}:${chip.label}`;
 }
 
 function Field({ label, required, full, children }: { label: string; required?: boolean; full?: boolean; children: React.ReactNode }) {
@@ -736,6 +980,20 @@ function Field({ label, required, full, children }: { label: string; required?: 
 }
 
 const inputCls = "min-h-11 w-full border border-line bg-[#fffaf0] px-3 py-2 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20";
+
+function promotionMessage(result: TaxonomyPromotionResponse): string {
+  if (result.status === "already_exists") {
+    return result.inferenceMessage
+      ? `共享 taxonomy 已包含「${result.label}」，但当前照片迁移有提示：${result.inferenceMessage}`
+      : `共享 taxonomy 已包含「${result.label}」，已刷新当前标签分类。`;
+  }
+  if (!result.reloadedInference) {
+    return `已将「${result.label}」写入共享 taxonomy，但推理服务尚未刷新：${result.inferenceMessage ?? "后续自动分析暂未吃到新词。"}`;
+  }
+  return result.inferenceMessage
+    ? `已将「${result.label}」升级到共享 taxonomy，但有提示：${result.inferenceMessage}`
+    : `已将「${result.label}」升级到共享 taxonomy，后续自动分析也会使用它。`;
+}
 
 function SparklesSmall() {
   return <span className="text-xs">✦</span>;

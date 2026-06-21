@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,13 +15,31 @@ import java.time.*;
 import java.util.*;
 
 @Repository
-public class PhotoRepository {
+public class PhotoRepository implements InitializingBean {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
     public PhotoRepository(JdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
         this.json = json;
+    }
+
+    @Override
+    public void afterPropertiesSet() {
+        jdbc.execute("""
+            create table if not exists photo_custom_tags (
+              photo_id text not null references photos(id) on delete cascade,
+              name text not null,
+              confidence real not null,
+              source text not null,
+              primary key(photo_id, name)
+            )
+            """);
+        List<String> columns = jdbc.query("PRAGMA table_info(photos)", (rs, rowNum) -> rs.getString("name"));
+        if (columns.contains("tag_confirmation_status")) return;
+        jdbc.execute("""
+            alter table photos add column tag_confirmation_status text not null default 'UNCONFIRMED'
+            """);
     }
 
     public boolean shaExists(String sha256) {
@@ -32,11 +51,11 @@ public class PhotoRepository {
     public void insertPending(PhotoDraft draft, Map<EmbeddingKind, float[]> embeddings, String modelId) {
         jdbc.update("""
             insert into photos(id, vector_id, title, photographer, year_text, source_url, copyright_status,
-              description, storage_path, sha256, status, tags_json, created_at)
-            values(?,?,?,?,?,?,?,?,?,?,?,?,?)
+              description, storage_path, sha256, status, tags_json, tag_confirmation_status, created_at)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, draft.id(), draft.vectorId(), draft.title(), draft.photographer(), draft.yearText(),
             draft.sourceUrl(), draft.copyrightStatus(), draft.description(), draft.storagePath(), draft.sha256(),
-            PhotoStatus.PENDING.name(), toJson(draft.tags()), Instant.now().toString());
+            PhotoStatus.PENDING.name(), toJson(draft.tags()), draft.tagConfirmationStatus().name(), Instant.now().toString());
         embeddings.forEach((kind, vector) -> jdbc.update("""
             insert into photo_embeddings(photo_id, kind, dimension, model_id, vector) values(?,?,?,?,?)
             """, draft.id(), kind.name(), vector.length, modelId, toBytes(vector)));
@@ -79,6 +98,7 @@ public class PhotoRepository {
         if (deleted == null || deleted == 0) return;
         jdbc.update("delete from photo_embeddings where photo_id = ?", id);
         jdbc.update("delete from photo_tags where photo_id = ?", id);
+        jdbc.update("delete from photo_custom_tags where photo_id = ?", id);
         jdbc.update("delete from photos where id = ?", id);
         jdbc.update("delete from tags where id not in (select tag_id from photo_tags)");
     }
@@ -104,8 +124,10 @@ public class PhotoRepository {
 
     @Transactional
     public void updateTags(String id, TagSet tags, float[] tagTextVector, String modelId) {
-        jdbc.update("update photos set tags_json = ? where id = ?", toJson(tags), id);
+        jdbc.update("update photos set tags_json = ?, tag_confirmation_status = ? where id = ?",
+            toJson(tags), TagConfirmationStatus.CONFIRMED.name(), id);
         jdbc.update("delete from photo_tags where photo_id = ?", id);
+        jdbc.update("delete from photo_custom_tags where photo_id = ?", id);
         saveTags(id, tags);
         jdbc.update("""
             update photo_embeddings set dimension = ?, model_id = ?, vector = ? where photo_id = ? and kind = ?
@@ -118,6 +140,9 @@ public class PhotoRepository {
             Long tagId = jdbc.queryForObject("select id from tags where category = ? and name = ?", Long.class, category, tag.name());
             jdbc.update("insert into photo_tags(photo_id, tag_id, confidence, source) values(?,?,?,?)", photoId, tagId, tag.confidence(), tag.source());
         }));
+        tags.customs().forEach(tag -> jdbc.update("""
+            insert into photo_custom_tags(photo_id, name, confidence, source) values(?,?,?,?)
+            """, photoId, tag.name(), tag.confidence(), tag.source()));
     }
 
     private RowMapper<PhotoRecord> mapper() {
@@ -126,7 +151,8 @@ public class PhotoRepository {
             rs.getString("year_text"), rs.getString("source_url"), rs.getString("copyright_status"),
             rs.getString("description"), rs.getString("storage_path"), rs.getString("sha256"),
             PhotoStatus.valueOf(rs.getString("status")), Instant.parse(rs.getString("created_at")),
-            parseInstant(rs.getString("deleted_at")), fromJson(rs.getString("tags_json"))
+            parseInstant(rs.getString("deleted_at")), fromJson(rs.getString("tags_json")),
+            TagConfirmationStatus.valueOf(Optional.ofNullable(rs.getString("tag_confirmation_status")).orElse(TagConfirmationStatus.UNCONFIRMED.name()))
         );
     }
 

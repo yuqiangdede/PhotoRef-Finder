@@ -11,6 +11,7 @@ create table if not exists photos (
   sha256 text not null unique,
   status text not null check(status in ('PENDING','ACTIVE','DELETING','DELETED')),
   tags_json text not null,
+  tag_confirmation_status text not null default 'UNCONFIRMED' check(tag_confirmation_status in ('UNCONFIRMED','CONFIRMED')),
   created_at text not null,
   deleted_at text
 );
@@ -30,6 +31,14 @@ create table if not exists photo_tags (
   confidence real not null,
   source text not null,
   primary key(photo_id, tag_id)
+);
+
+create table if not exists photo_custom_tags (
+  photo_id text not null references photos(id) on delete cascade,
+  name text not null,
+  confidence real not null,
+  source text not null,
+  primary key(photo_id, name)
 );
 
 create table if not exists photo_embeddings (

@@ -24,11 +24,11 @@ async function collectImage(payload) {
   const pageUrl = payload?.pageUrl;
   const requestId = createRequestId();
   const startedAt = Date.now();
-  if (!isHttpUrl(imageUrl)) return { status: "error", message: "仅支持 HTTP/HTTPS 图片", requestId };
+  if (!imageUrl) return { status: "error", message: "缺少图片地址", requestId };
 
   logStep(requestId, "collect.start", { imageUrl, pageUrl });
   try {
-    const file = await fetchImageFile(imageUrl, pageUrl, requestId);
+    const file = await resolveImageFile(payload, requestId);
     const analysis = await postAnalyze(file, requestId);
     const metadata = buildMetadata(pageUrl, analysis.token);
     const result = await postAdd(file, metadata, requestId);
@@ -51,7 +51,26 @@ async function collectImage(payload) {
   }
 }
 
-async function fetchImageFile(imageUrl, pageUrl, requestId) {
+async function resolveImageFile(payload, requestId) {
+  const imageUrl = payload?.imageUrl;
+  const sourceKind = detectSourceKind(imageUrl);
+  if (payload?.imageDataBase64) {
+    return buildFileFromBinaryPayload(payload.imageDataBase64, imageUrl, payload?.imageType);
+  }
+  if (payload?.imageData) {
+    return buildFileFromBinaryPayload(payload.imageData, imageUrl, payload?.imageType);
+  }
+  if (sourceKind === "data") {
+    return buildFileFromDataUrl(imageUrl);
+  }
+  if (sourceKind === "blob") {
+    throw new Error("blob 图片需要先在页面上下文中解析为文件后再上传");
+  }
+  return fetchRemoteImageFile(imageUrl, payload?.pageUrl, requestId);
+}
+
+async function fetchRemoteImageFile(imageUrl, pageUrl, requestId) {
+  if (!isHttpUrl(imageUrl)) throw new Error("仅支持 HTTP/HTTPS、blob 和 data 图片");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45_000);
 
@@ -93,6 +112,80 @@ async function fetchImageFile(imageUrl, pageUrl, requestId) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function buildFileFromBinaryPayload(imageData, imageUrl, imageType) {
+  const bytes = await normalizeBinaryPayload(imageData);
+  if (!bytes.byteLength) throw new Error("图片文件为空");
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error("图片超过 20 MB，后端不接受");
+
+  const blob = new Blob([bytes], { type: normalizeContentType(imageType) });
+  let resolvedType = normalizeContentType(imageType) || normalizeContentType(blob.type) || await sniffBlobType(blob);
+  if (!SUPPORTED_TYPES.has(resolvedType)) {
+    throw new Error("仅支持 JPEG、PNG、WebP 图片；GIF、SVG、AVIF 暂不支持");
+  }
+
+  const name = fileNameFromUrl(imageUrl, resolvedType);
+  return new File([bytes], name, { type: resolvedType });
+}
+
+async function buildFileFromDataUrl(dataUrl) {
+  const parsed = parseDataUrl(dataUrl);
+  return buildFileFromBinaryPayload(parsed.bytes, dataUrl, parsed.type);
+}
+
+function parseDataUrl(value) {
+  if (typeof value !== "string" || !value.startsWith("data:")) {
+    throw new Error("无效的 data 图片地址");
+  }
+
+  const commaIndex = value.indexOf(",");
+  if (commaIndex < 0) throw new Error("无效的 data 图片地址");
+
+  const meta = value.slice(5, commaIndex);
+  const data = value.slice(commaIndex + 1);
+  const segments = meta.split(";").filter(Boolean);
+  const isBase64 = segments.includes("base64");
+  const mime = segments.find((segment) => segment !== "base64") || "";
+
+  let bytes;
+  if (isBase64) {
+    const binary = atob(data);
+    const output = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) output[i] = binary.charCodeAt(i);
+    bytes = output.buffer;
+  } else {
+    const decoded = decodeURIComponent(data.replace(/\+/g, "%20"));
+    bytes = new TextEncoder().encode(decoded).buffer;
+  }
+
+  return { bytes, type: normalizeContentType(mime) };
+}
+
+async function normalizeBinaryPayload(imageData) {
+  if (imageData instanceof ArrayBuffer) return imageData;
+  if (ArrayBuffer.isView(imageData)) {
+    return imageData.buffer.slice(imageData.byteOffset, imageData.byteOffset + imageData.byteLength);
+  }
+  if (imageData instanceof Blob) {
+    return imageData.arrayBuffer();
+  }
+  if (typeof imageData === "string") {
+    return base64ToArrayBuffer(imageData);
+  }
+  if (imageData && typeof imageData === "object") {
+    if (typeof imageData.base64 === "string") return base64ToArrayBuffer(imageData.base64);
+    if (Array.isArray(imageData.data)) return Uint8Array.from(imageData.data).buffer;
+    if (Object.keys(imageData).length === 0) throw new Error("图片二进制数据在扩展消息传递中丢失，请刷新页面后重试");
+  }
+  throw new Error("图片二进制数据无效");
+}
+
+function base64ToArrayBuffer(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
 async function postAnalyze(file, requestId) {
@@ -148,7 +241,7 @@ function buildMetadata(pageUrl, token) {
     description: "通过浏览器插件收藏的经典摄影作品",
     sourceUrl: pageUrl || "",
     copyrightStatus: "待确认",
-    manualTags: {},
+    manualTags: { categorized: {}, customs: [] },
     analysisToken: token,
   };
 }
@@ -208,6 +301,18 @@ function normalizeContentType(value) {
   return (value || "").split(";")[0].trim().toLowerCase();
 }
 
+function detectSourceKind(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "blob:") return "blob";
+    if (url.protocol === "data:") return "data";
+    if (url.protocol === "http:" || url.protocol === "https:") return "http";
+  } catch (_error) {
+    return "";
+  }
+  return "";
+}
+
 function isHttpUrl(value) {
   try {
     const url = new URL(value);
@@ -242,7 +347,17 @@ function formatError(error) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { buildMetadata, normalizeContentType, sniffBlobType, fileNameFromUrl };
+  module.exports = {
+    base64ToArrayBuffer,
+    buildMetadata,
+    buildFileFromBinaryPayload,
+    buildFileFromDataUrl,
+    detectSourceKind,
+    fileNameFromUrl,
+    normalizeContentType,
+    parseDataUrl,
+    sniffBlobType,
+  };
 }
 
 async function rememberRetry(imageUrl, message, requestId) {

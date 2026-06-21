@@ -43,7 +43,7 @@ public class ControlledTaxonomy implements InitializingBean {
      * labels are stored in SQLite/debug JSON instead of being written back here automatically.
      */
     public synchronized void reload() {
-        Path path = resolveTaxonomyPath();
+        Path path = resolvedTaxonomyPath();
         try (InputStream in = Files.newInputStream(path)) {
             Yaml yaml = new Yaml();
             Map<String, Object> root = yaml.load(in);
@@ -71,9 +71,19 @@ public class ControlledTaxonomy implements InitializingBean {
             + "。请确认 config/taxonomy.yml 已创建或通过 PHOTO_TAXONOMY_PATH 环境变量指定路径。");
     }
 
+    public synchronized Path resolvedTaxonomyPath() {
+        return resolveTaxonomyPath().toAbsolutePath().normalize();
+    }
+
     public Map<String, List<String>> labels() {
         return definitions.stream().collect(Collectors.toMap(CategoryDef::key, CategoryDef::tags, (left, right) -> left, LinkedHashMap::new));
     }
 
     public List<CategoryDef> categories() { return List.copyOf(definitions); }
+
+    public synchronized List<CategoryDef> snapshotDefinitions() {
+        return definitions.stream()
+            .map(def -> new CategoryDef(def.key(), def.label(), List.copyOf(def.tags())))
+            .toList();
+    }
 }

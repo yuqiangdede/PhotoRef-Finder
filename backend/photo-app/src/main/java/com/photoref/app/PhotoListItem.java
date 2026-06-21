@@ -1,8 +1,8 @@
 package com.photoref.app;
 
+import com.photoref.metadata.TagConfirmationStatus;
+
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 
 /**
  * List view DTO returned by {@code GET /api/v1/photos}.
@@ -18,5 +18,6 @@ public record PhotoListItem(
     String copyrightStatus,
     String imageUrl,
     Instant createdAt,
-    Map<String, List<String>> tags
+    PhotoTagsPayload tags,
+    TagConfirmationStatus tagConfirmationStatus
 ) {}

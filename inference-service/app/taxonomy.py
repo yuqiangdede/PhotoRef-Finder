@@ -20,8 +20,18 @@ def _load_taxonomy() -> dict[str, list[str]]:
     return {cat["key"]: list(cat["tags"]) for cat in data["categories"]}
 
 
-# Shape is identical to the previous hardcoded dict, so label_vectors() and classify() are unchanged.
 TAXONOMY = _load_taxonomy()
+AUTO_TAG_CONFIDENCE_THRESHOLD = float(os.getenv("AUTO_TAG_CONFIDENCE_THRESHOLD", "0.30"))
+AUTO_TAG_PER_CATEGORY = int(os.getenv("AUTO_TAG_PER_CATEGORY", "2"))
+AUTO_TAG_MAX_TOTAL = int(os.getenv("AUTO_TAG_MAX_TOTAL", "7"))
+
+
+def reload_taxonomy() -> dict[str, int]:
+    global TAXONOMY
+    TAXONOMY = _load_taxonomy()
+    label_vectors.cache_clear()
+    keys, _ = label_vectors()
+    return {"categories": len(TAXONOMY), "tags": len(keys)}
 
 
 @lru_cache(maxsize=1)
@@ -31,14 +41,27 @@ def label_vectors() -> tuple[list[tuple[str, str]], np.ndarray]:
     return keys, get_encoder().encode_texts(prompts)
 
 
-def classify(vector: np.ndarray, threshold: float = 0.20, per_category: int = 3) -> dict:
+def classify(
+    vector: np.ndarray,
+    threshold: float = AUTO_TAG_CONFIDENCE_THRESHOLD,
+    per_category: int = AUTO_TAG_PER_CATEGORY,
+    max_total: int = AUTO_TAG_MAX_TOTAL,
+) -> dict:
     keys, vectors = label_vectors()
     scores = vectors @ vector
     grouped: dict[str, list[dict]] = {category: [] for category in TAXONOMY}
     for (category, label), score in zip(keys, scores, strict=True):
         grouped[category].append({"name": label, "confidence": round(float(max(0.0, score)), 4), "source": "clip-zero-shot"})
+    selected_tags: list[tuple[str, dict]] = []
     for category, values in grouped.items():
         values.sort(key=lambda item: item["confidence"], reverse=True)
-        selected = [item for item in values[:per_category] if item["confidence"] >= threshold]
-        grouped[category] = selected or values[:1]
-    return {"categories": grouped}
+        selected_tags.extend(
+            (category, item)
+            for item in values[:per_category]
+            if item["confidence"] >= threshold
+        )
+    selected_tags.sort(key=lambda pair: pair[1]["confidence"], reverse=True)
+    selected_by_category: dict[str, list[dict]] = {category: [] for category in TAXONOMY}
+    for category, item in selected_tags[:max_total]:
+        selected_by_category[category].append(item)
+    return {"categories": selected_by_category}
