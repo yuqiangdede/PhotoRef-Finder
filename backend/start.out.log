@@ -1,0 +1,257 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] PhotoRef Finder Backend                                            [pom]
+[INFO] photo-storage                                                      [jar]
+[INFO] photo-metadata                                                     [jar]
+[INFO] photo-tagging                                                      [jar]
+[INFO] photo-vector-index                                                 [jar]
+[INFO] photo-rerank                                                       [jar]
+[INFO] photo-search                                                       [jar]
+[INFO] photo-display                                                      [jar]
+[INFO] photo-app                                                          [jar]
+[INFO] 
+[INFO] -------------------< com.photoref:photo-ref-backend >-------------------
+[INFO] Building PhotoRef Finder Backend 0.1.0                             [1/9]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-ref-backend >>>
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-ref-backend <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-ref-backend ---
+[INFO] 
+[INFO] ---------------------< com.photoref:photo-storage >---------------------
+[INFO] Building photo-storage 0.1.0                                       [2/9]
+[INFO]   from photo-storage\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-storage >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-storage ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-storage\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-storage\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-storage ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-storage ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-storage\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-storage ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-storage <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-storage ---
+[INFO] 
+[INFO] --------------------< com.photoref:photo-metadata >---------------------
+[INFO] Building photo-metadata 0.1.0                                      [3/9]
+[INFO]   from photo-metadata\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-metadata >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-metadata ---
+[INFO] Copying 0 resource from src\main\resources to target\classes
+[INFO] Copying 0 resource from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-metadata ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-metadata ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-metadata\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-metadata ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-metadata <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-metadata ---
+[INFO] 
+[INFO] ---------------------< com.photoref:photo-tagging >---------------------
+[INFO] Building photo-tagging 0.1.0                                       [4/9]
+[INFO]   from photo-tagging\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-tagging >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-tagging ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-tagging\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-tagging\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-tagging ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-tagging ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-tagging\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-tagging ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-tagging <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-tagging ---
+[INFO] 
+[INFO] ------------------< com.photoref:photo-vector-index >-------------------
+[INFO] Building photo-vector-index 0.1.0                                  [5/9]
+[INFO]   from photo-vector-index\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-vector-index >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-vector-index ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-vector-index\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-vector-index\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-vector-index ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-vector-index ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-vector-index\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-vector-index ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-vector-index <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-vector-index ---
+[INFO] 
+[INFO] ---------------------< com.photoref:photo-rerank >----------------------
+[INFO] Building photo-rerank 0.1.0                                        [6/9]
+[INFO]   from photo-rerank\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-rerank >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-rerank ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-rerank\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-rerank\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-rerank ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-rerank ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-rerank\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-rerank ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-rerank <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-rerank ---
+[INFO] 
+[INFO] ---------------------< com.photoref:photo-search >----------------------
+[INFO] Building photo-search 0.1.0                                        [7/9]
+[INFO]   from photo-search\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-search >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-search ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-search\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-search\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-search ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-search ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-search\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-search ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-search <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-search ---
+[INFO] 
+[INFO] ---------------------< com.photoref:photo-display >---------------------
+[INFO] Building photo-display 0.1.0                                       [8/9]
+[INFO]   from photo-display\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-display >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-display ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-display\src\main\resources
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-display\src\main\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-display ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-display ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-display\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-display ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-display <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-display ---
+[INFO] 
+[INFO] -----------------------< com.photoref:photo-app >-----------------------
+[INFO] Building photo-app 0.1.0                                           [9/9]
+[INFO]   from photo-app\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.4.6:run (default-cli) > test-compile @ photo-app >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ photo-app ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ photo-app ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ photo-app ---
+[INFO] skip non existing resourceDirectory E:\code\python\PhotoRef Finder\backend\photo-app\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ photo-app ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] <<< spring-boot:3.4.6:run (default-cli) < test-compile @ photo-app <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.4.6:run (default-cli) @ photo-app ---
+[INFO] Attaching agents: []
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v3.4.6)
+
+2026-06-20T13:25:44.577+08:00  INFO 24532 --- [           main] com.photoref.app.PhotoRefApplication     : Starting PhotoRefApplication using Java 25 with PID 24532 (E:\code\python\PhotoRef Finder\backend\photo-app\target\classes started by Administrator in E:\code\python\PhotoRef Finder\backend\photo-app)
+2026-06-20T13:25:44.579+08:00  INFO 24532 --- [           main] com.photoref.app.PhotoRefApplication     : No active profile set, falling back to 1 default profile: "default"
+2026-06-20T13:25:45.609+08:00  INFO 24532 --- [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 8080 (http)
+2026-06-20T13:25:45.624+08:00  INFO 24532 --- [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-06-20T13:25:45.625+08:00  INFO 24532 --- [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.41]
+2026-06-20T13:25:45.687+08:00  INFO 24532 --- [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
+2026-06-20T13:25:45.688+08:00  INFO 24532 --- [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 1066 ms
+2026-06-20T13:25:45.752+08:00  INFO 24532 --- [           main] com.zaxxer.hikari.HikariDataSource       : photoref-sqlite - Starting...
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by org.sqlite.SQLiteJDBCLoader in an unnamed module (file:/E:/SystemCache/PackageCaches/maven/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+2026-06-20T13:25:45.866+08:00  INFO 24532 --- [           main] com.zaxxer.hikari.pool.HikariPool        : photoref-sqlite - Added connection org.sqlite.jdbc4.JDBC4Connection@306f6f1d
+2026-06-20T13:25:45.868+08:00  INFO 24532 --- [           main] com.zaxxer.hikari.HikariDataSource       : photoref-sqlite - Start completed.
+2026-06-20T13:25:46.361+08:00  INFO 24532 --- [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 8080 (http) with context path '/'
+2026-06-20T13:25:46.371+08:00  INFO 24532 --- [           main] com.photoref.app.PhotoRefApplication     : Started PhotoRefApplication in 2.238 seconds (process running for 2.614)
+2026-06-20T13:27:13.018+08:00  INFO 24532 --- [nio-8080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-06-20T13:27:13.019+08:00  INFO 24532 --- [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-06-20T13:27:13.020+08:00  INFO 24532 --- [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
+2026-06-20T14:00:53.428+08:00  WARN 24532 --- [nio-8080-exec-3] .w.s.m.s.DefaultHandlerExceptionResolver : Resolved [org.springframework.web.HttpMediaTypeNotSupportedException: Content-Type 'text/plain;charset=utf-8' is not supported]

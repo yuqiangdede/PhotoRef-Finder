@@ -1,10 +1,16 @@
 export type TagCategory = string;
 
-export type TagSet = Record<string, string[]>;
+export type CategorizedTagSet = Record<string, string[]>;
+export type TagSet = CategorizedTagSet;
+
+export type PhotoTagsPayload = {
+  categorized: CategorizedTagSet;
+  customs: string[];
+};
 
 export type Analysis = {
   summary: string;
-  tags: TagSet;
+  tags: CategorizedTagSet;
 };
 
 export type Recommendation = {
@@ -19,8 +25,8 @@ export type Recommendation = {
   scores: Record<string, number>;
   reason: string;
   borrowPoints: string[];
-  tags: TagSet;
-  matchedTags: TagSet;
+  tags: CategorizedTagSet;
+  matchedTags: CategorizedTagSet;
 };
 
 export type RecommendResponse = {
@@ -40,13 +46,14 @@ export type PhotoListItem = {
   copyrightStatus: string | null;
   imageUrl: string;
   createdAt: string;
-  tags: TagSet;
+  tags: PhotoTagsPayload;
+  tagConfirmationStatus: "UNCONFIRMED" | "CONFIRMED";
 };
 
 /** Response of POST /api/v1/photos/analyze. `token` reuses the CLIP result in the subsequent POST. */
 export type AnalyzeResponse = {
-  /** Same flat category -> labels structure used by the search/list APIs. */
-  tags: TagSet;
+  /** Category -> labels produced by the CLIP/taxonomy analysis. */
+  tags: CategorizedTagSet;
   modelId: string;
   token: string;
 };
@@ -59,13 +66,15 @@ export type PhotoMetadataRequest = {
   yearText?: string;
   sourceUrl?: string;
   copyrightStatus?: string;
-  /** Photo-scoped manual labels. They are saved with the photo but do not mutate config/taxonomy.yml. */
-  manualTags: Partial<Record<string, string[]>>;
+  /** Categorized controlled labels plus uncategorized photo-scoped custom labels. */
+  manualTags: PhotoTagsPayload;
   analysisToken?: string;
+  /** True when the user manually adjusted tags in the add flow; defaults to false for auto-only submissions. */
+  tagsEdited?: boolean;
 };
 
 export type PhotoTagsUpdateRequest = {
-  tags: TagSet;
+  tags: PhotoTagsPayload;
 };
 
 // --- Taxonomy types ---
@@ -79,4 +88,40 @@ export type TaxonomyCategory = {
 
 export type TaxonomyResponse = {
   categories: TaxonomyCategory[];
+};
+
+export type TaxonomyPromotionRequest = {
+  categoryKey: string;
+  label: string;
+  sourcePhotoId?: string;
+};
+
+export type TaxonomyPromotionResponse = {
+  categoryKey: string;
+  label: string;
+  status: "added" | "already_exists";
+  reloadedBackend: boolean;
+  reloadedInference: boolean;
+  inferenceMessage?: string | null;
+};
+
+export type DuplicatePhotoEntry = {
+  photo: PhotoListItem;
+  similarity: number | null;
+};
+
+export type DuplicatePhotoGroup = {
+  kind: "EXACT" | "NEAR";
+  keeper: PhotoListItem;
+  duplicates: DuplicatePhotoEntry[];
+  similarity: number | null;
+};
+
+export type DuplicateCleanupResponse = {
+  similarityThreshold: number;
+  exactGroupCount: number;
+  nearGroupCount: number;
+  plannedDeleteCount: number;
+  deletedCount: number;
+  groups: DuplicatePhotoGroup[];
 };

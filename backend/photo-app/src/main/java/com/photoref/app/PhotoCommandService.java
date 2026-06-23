@@ -28,17 +28,21 @@ public class PhotoCommandService {
     private final PhotoRepository repository;
     private final TaggingService tagging;
     private final VectorIndexClient vectors;
+    private final PhotoDuplicateScanner duplicateScanner;
     private final int retentionDays;
+    private final double duplicateSimilarityThreshold;
     private final Duration analysisTokenTtl;
     /** Single-use cache of CLIP image analyses, keyed by token returned from /analyze. Lets /photos skip a second CLIP run. */
     private final Map<String, CachedImageAnalysis> stagingCache = new ConcurrentHashMap<>();
 
     public PhotoCommandService(PhotoStorageService storage, DebugJsonStore debugJson, PhotoRepository repository,
                                TaggingService tagging, VectorIndexClient vectors,
+                               @Value("${photo.duplicate-similarity-threshold:0.96}") double duplicateSimilarityThreshold,
                                @Value("${photo.delete-retention-days:30}") int retentionDays,
                                @Value("${photo.analysis-token-ttl-minutes:120}") long analysisTokenTtlMinutes) {
         this.storage = storage; this.debugJson = debugJson; this.repository = repository;
-        this.tagging = tagging; this.vectors = vectors; this.retentionDays = retentionDays;
+        this.tagging = tagging; this.vectors = vectors; this.duplicateScanner = new PhotoDuplicateScanner();
+        this.duplicateSimilarityThreshold = duplicateSimilarityThreshold; this.retentionDays = retentionDays;
         this.analysisTokenTtl = Duration.ofMinutes(analysisTokenTtlMinutes);
     }
 
@@ -49,11 +53,8 @@ public class PhotoCommandService {
     }
 
     private PhotoListItem toListItem(PhotoRecord photo) {
-        Map<String, List<String>> tagNames = new LinkedHashMap<>();
-        photo.tags().categories().forEach((category, values) ->
-            tagNames.put(category, values.stream().map(TagValue::name).toList()));
         return new PhotoListItem(photo.id(), photo.title(), photo.photographer(), photo.yearText(), photo.sourceUrl(),
-            photo.copyrightStatus(), DisplayMapper.mediaUrl(photo.storagePath()), photo.createdAt(), tagNames);
+            photo.copyrightStatus(), DisplayMapper.mediaUrl(photo.storagePath()), photo.createdAt(), toPayload(photo.tags()), photo.tagConfirmationStatus());
     }
 
     /** Analyze an uploaded image without persisting it. Returns auto-detected tags + a single-use token for the add flow. */
@@ -83,7 +84,8 @@ public class PhotoCommandService {
         try {
             if (repository.shaExists(staged.sha256())) throw new DuplicatePhotoException("相同图片已存在或仍在删除保留期内");
             ImageAnalysis imageAnalysis = takeCachedAnalysis(metadata);
-            TagSet tags = tagging.merge(imageAnalysis.tags(), metadata.manualTags());
+            PhotoTagsPayload manualTags = Optional.ofNullable(metadata.manualTags()).orElse(PhotoTagsPayload.empty());
+            TagSet tags = tagging.merge(imageAnalysis.tags(), manualTags.categorized(), manualTags.customs());
             float[] caption = vectors.encodeText(metadata.description().isBlank() ? metadata.title() : metadata.description());
             // tag_text indexes the final merged labels, including photo-scoped manual additions.
             // The shared taxonomy stays stable in config/taxonomy.yml; only the per-photo record expands.
@@ -96,9 +98,10 @@ public class PhotoCommandService {
             UUID uuid = UUID.randomUUID(); String id = uuid.toString(); long vectorId = uuid.getMostSignificantBits() & Long.MAX_VALUE;
             Path finalPath = storage.publish(staged, id); publishedPath = finalPath.toString();
             String storedPath = storage.toStoredPath(finalPath);
+            TagConfirmationStatus confirmation = metadata.tagsEdited() ? TagConfirmationStatus.CONFIRMED : TagConfirmationStatus.UNCONFIRMED;
             PhotoDraft draft = new PhotoDraft(id, vectorId, metadata.title().trim(), metadata.photographer().trim(),
                 clean(metadata.yearText()), clean(metadata.sourceUrl()), clean(metadata.copyrightStatus()), metadata.description().trim(),
-                storedPath, staged.sha256(), tags);
+                storedPath, staged.sha256(), tags, confirmation);
             repository.insertPending(draft, embeddings, imageAnalysis.modelId()); inserted = true;
             vectors.upsert(id, vectorId, embeddings);
             debugJson.write(id, Map.of("photoId", id, "modelId", imageAnalysis.modelId(), "tags", tags));
@@ -116,10 +119,11 @@ public class PhotoCommandService {
         }
     }
 
-    public PhotoListItem updateTags(String id, Map<String, List<String>> manualTags) {
+    public PhotoListItem updateTags(String id, PhotoTagsPayload manualTags) {
         PhotoRecord photo = repository.find(id).orElseThrow(() -> new PhotoNotFoundException(id));
         if (photo.status() != PhotoStatus.ACTIVE) throw new IllegalArgumentException("作品当前状态不允许编辑标签: " + photo.status());
-        TagSet tags = tagging.merge(TagSet.empty(), manualTags);
+        PhotoTagsPayload payload = Optional.ofNullable(manualTags).orElse(PhotoTagsPayload.empty());
+        TagSet tags = tagging.merge(TagSet.empty(), payload.categorized(), payload.customs());
         float[] tagText = vectors.encodeText(tags.searchableText().isBlank() ? photo.title() : tags.searchableText());
         String modelId = repository.embeddingModelId(id, EmbeddingKind.TAG_TEXT);
         Map<EmbeddingKind, float[]> embeddings = new EnumMap<>(repository.embeddings(id));
@@ -130,6 +134,22 @@ public class PhotoCommandService {
         return toListItem(repository.find(id).orElseThrow());
     }
 
+    public DuplicateCleanupResponse previewDuplicateCleanup() {
+        return scanDuplicates().toResponse(0);
+    }
+
+    public DuplicateCleanupResponse cleanupDuplicatePhotos() {
+        DuplicateScanResult result = scanDuplicates();
+        int deleted = 0;
+        for (DuplicatePhotoGroup group : result.groups()) {
+            for (DuplicatePhotoEntry duplicate : group.duplicates()) {
+                delete(duplicate.photo().id());
+                deleted++;
+            }
+        }
+        return result.toResponse(deleted);
+    }
+
     /** Reuse the analysis cached by /analyze when the token is present and valid; otherwise prompt the user to re-analyze. */
     private ImageAnalysis takeCachedAnalysis(PhotoMetadataRequest metadata) {
         String token = metadata.analysisToken();
@@ -138,6 +158,22 @@ public class PhotoCommandService {
             if (cached != null && !cached.expired()) return cached.analysis();
         }
         throw new IllegalArgumentException("analysis token 缺失或已过期，请重新分析图片");
+    }
+
+    private DuplicateScanResult scanDuplicates() {
+        List<DuplicatePhotoCandidate> candidates = repository.findByStatus(PhotoStatus.ACTIVE).stream()
+            .map(photo -> new DuplicatePhotoCandidate(photo, toListItem(photo), imageVector(photo)))
+            .toList();
+        return duplicateScanner.scan(candidates, duplicateSimilarityThreshold);
+    }
+
+    private float[] imageVector(PhotoRecord photo) {
+        Map<EmbeddingKind, float[]> embeddings = repository.embeddings(photo.id());
+        float[] vector = embeddings.get(EmbeddingKind.IMAGE);
+        if (vector == null || vector.length == 0) {
+            throw new IllegalStateException("作品缺少图片向量: " + photo.id());
+        }
+        return vector;
     }
 
     public void delete(String id) {
@@ -194,6 +230,10 @@ public class PhotoCommandService {
         tags.categories().forEach((category, values) ->
             result.put(category, values.stream().map(TagValue::name).toList()));
         return result;
+    }
+
+    private PhotoTagsPayload toPayload(TagSet tags) {
+        return new PhotoTagsPayload(flattenTagNames(tags), tags.customNames());
     }
 
     private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }

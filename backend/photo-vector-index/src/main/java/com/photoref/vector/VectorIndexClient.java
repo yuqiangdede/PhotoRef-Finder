@@ -70,6 +70,18 @@ public class VectorIndexClient {
         } catch (RestClientException e) { return Map.of("status", "down", "detail", e.getMessage()); }
     }
 
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> reloadTaxonomy() {
+        try {
+            Map<String, Object> response = client.post().uri("/internal/v1/taxonomy/reload")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of())
+                .retrieve()
+                .body(Map.class);
+            return response == null ? Map.of() : response;
+        } catch (RestClientException e) { throw unavailable(e); }
+    }
+
     private void post(String uri, Object body) {
         try { client.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().toBodilessEntity(); }
         catch (RestClientException e) { throw unavailable(e); }

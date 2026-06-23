@@ -10,10 +10,16 @@ from pydantic import BaseModel, Field
 
 from app.index_store import FaissIndexStore
 from app.model import MODEL_CACHE, MODEL_ID, get_encoder
-from app.taxonomy import classify
+from app.taxonomy import classify, label_vectors, reload_taxonomy
 
 app = FastAPI(title="PhotoRef Local Inference", version="0.1.0", docs_url=None, redoc_url=None)
 store = FaissIndexStore()
+
+
+@app.on_event("startup")
+def preload_model() -> None:
+    get_encoder()
+    label_vectors()
 
 
 class TextRequest(BaseModel):
@@ -40,6 +46,11 @@ class SearchRequest(BaseModel):
 @app.get("/internal/v1/health")
 def health() -> dict:
     return {"status": "ok", "modelId": MODEL_ID, "modelCache": str(MODEL_CACHE), "index": store.status()}
+
+
+@app.post("/internal/v1/taxonomy/reload")
+def taxonomy_reload() -> dict:
+    return {"status": "ok", **reload_taxonomy()}
 
 
 @app.post("/internal/v1/embed/text")

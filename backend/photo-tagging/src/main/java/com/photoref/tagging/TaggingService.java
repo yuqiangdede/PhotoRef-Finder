@@ -25,21 +25,37 @@ public class TaggingService {
     }
 
     public TagSet merge(TagSet automatic, Map<String, List<String>> manual) {
-        Map<String, List<TagValue>> merged = new LinkedHashMap<>(automatic.categories());
-        if (manual != null) manual.forEach((category, names) -> {
+        return merge(automatic, manual, List.of());
+    }
+
+    public TagSet merge(TagSet automatic, Map<String, List<String>> manualCategorized, List<String> manualCustoms) {
+        TagSet base = automatic == null ? TagSet.empty() : automatic;
+        Map<String, List<TagValue>> merged = new LinkedHashMap<>(base.categories());
+        if (manualCategorized != null) manualCategorized.forEach((category, names) -> {
             if (!taxonomy.labels().containsKey(category)) throw new IllegalArgumentException("未知标签分类: " + category);
             LinkedHashMap<String, TagValue> values = new LinkedHashMap<>();
             merged.getOrDefault(category, List.of()).forEach(value -> values.put(value.name(), value));
-            for (String name : names) {
+            for (String name : nullSafe(names)) {
                 String clean = name == null ? "" : name.trim();
                 if (!clean.isEmpty()) values.put(clean, new TagValue(clean, 1.0, "manual"));
             }
             merged.put(category, List.copyOf(values.values()));
         });
-        // Manual labels remain photo-scoped business data in SQLite/debug JSON.
-        // We do not promote them into the shared taxonomy automatically, otherwise
-        // every ad-hoc label would leak into future zero-shot prompts and UI defaults.
-        return new TagSet(merged);
+
+        LinkedHashMap<String, TagValue> customs = new LinkedHashMap<>();
+        base.customs().forEach(value -> customs.put(value.name(), value));
+        for (String name : nullSafe(manualCustoms)) {
+            String clean = name == null ? "" : name.trim();
+            if (!clean.isEmpty()) customs.put(clean, new TagValue(clean, 1.0, "manual"));
+        }
+        // Manual custom labels remain photo-scoped business data in SQLite/debug JSON.
+        // They bypass taxonomy validation until the user explicitly promotes one into
+        // the shared taxonomy with a chosen category.
+        return new TagSet(merged, List.copyOf(customs.values()));
+    }
+
+    private List<String> nullSafe(List<String> values) {
+        return values == null ? List.of() : values;
     }
 
     private void applySynonyms(String text, Map<String, List<TagValue>> result) {

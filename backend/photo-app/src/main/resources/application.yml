@@ -20,6 +20,23 @@ photo:
   image-date-zone: ${PHOTO_IMAGE_DATE_ZONE:}
   inference-url: ${PHOTO_INFERENCE_URL:http://127.0.0.1:8001}
   taxonomy-path: ${PHOTO_TAXONOMY_PATH:config/taxonomy.yml}
+  search:
+    image:
+      default-mode: ${PHOTO_SEARCH_IMAGE_DEFAULT_MODE:reference}
+      recall:
+        image-top-k: ${PHOTO_SEARCH_IMAGE_TOP_K:300}
+        tag-text-top-k: ${PHOTO_SEARCH_IMAGE_TAG_TEXT_TOP_K:300}
+        caption-top-k: ${PHOTO_SEARCH_IMAGE_CAPTION_TOP_K:200}
+      modes:
+        reference:
+          vector-weight: ${PHOTO_SEARCH_REFERENCE_VECTOR_WEIGHT:0.35}
+          tag-weight: ${PHOTO_SEARCH_REFERENCE_TAG_WEIGHT:0.45}
+          language-weight: ${PHOTO_SEARCH_REFERENCE_LANGUAGE_WEIGHT:0.20}
+        visual:
+          vector-weight: ${PHOTO_SEARCH_VISUAL_VECTOR_WEIGHT:0.60}
+          tag-weight: ${PHOTO_SEARCH_VISUAL_TAG_WEIGHT:0.25}
+          language-weight: ${PHOTO_SEARCH_VISUAL_LANGUAGE_WEIGHT:0.15}
+  duplicate-similarity-threshold: ${PHOTO_DUPLICATE_SIMILARITY_THRESHOLD:0.96}
   delete-retention-days: ${PHOTO_DELETE_RETENTION_DAYS:30}
   cleanup-cron: ${PHOTO_CLEANUP_CRON:0 15 3 * * *}
   analysis-token-ttl-minutes: ${PHOTO_ANALYSIS_TOKEN_TTL_MINUTES:120}

@@ -10,7 +10,13 @@ from PIL import Image
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 MODEL_ID = os.getenv("CLIP_MODEL_ID", "OFA-Sys/chinese-clip-vit-base-patch16")
-MODEL_CACHE = Path(os.getenv("CLIP_MODEL_CACHE", SERVICE_ROOT / ".cache" / "models")).resolve()
+_LEGACY_TRANSFORMERS_CACHE = os.environ.pop("TRANSFORMERS_CACHE", None)
+MODEL_CACHE = Path(
+    os.getenv("CLIP_MODEL_CACHE")
+    or os.getenv("HF_HOME")
+    or _LEGACY_TRANSFORMERS_CACHE
+    or SERVICE_ROOT / ".cache" / "models"
+).resolve()
 os.environ.setdefault("HF_HOME", str(MODEL_CACHE))
 os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "true")
 
@@ -34,9 +40,16 @@ class ChineseClipEncoder:
             MODEL_ID, cache_dir=MODEL_CACHE, dtype=dtype, use_safetensors=False
         ).to(self.device)
         self.model.eval()
+        self.text_max_length = resolve_text_max_length(self.model, self.processor)
 
     def encode_texts(self, texts: Sequence[str]) -> np.ndarray:
-        inputs = self.processor(text=list(texts), padding=True, return_tensors="pt")
+        inputs = self.processor(
+            text=list(texts),
+            padding=True,
+            truncation=True,
+            max_length=self.text_max_length,
+            return_tensors="pt",
+        )
         inputs = {key: value.to(self.device) for key, value in inputs.items()}
         with self.torch.inference_mode():
             output = self.model.text_model(**inputs, return_dict=True)
@@ -59,6 +72,21 @@ def normalize(vectors: np.ndarray) -> np.ndarray:
     if np.any(norms == 0) or not np.isfinite(values).all():
         raise RuntimeError("Chinese-CLIP produced an invalid vector")
     return values / norms
+
+
+def resolve_text_max_length(model, processor) -> int:
+    candidates: list[int] = []
+    text_config = getattr(getattr(model, "config", None), "text_config", None)
+    text_limit = getattr(text_config, "max_position_embeddings", None)
+    if isinstance(text_limit, int) and text_limit > 0:
+        candidates.append(text_limit)
+
+    tokenizer = getattr(processor, "tokenizer", None)
+    tokenizer_limit = getattr(tokenizer, "model_max_length", None)
+    if isinstance(tokenizer_limit, int) and 0 < tokenizer_limit < 1_000_000:
+        candidates.append(tokenizer_limit)
+
+    return min(candidates) if candidates else 512
 
 
 _encoder: ChineseClipEncoder | None = None

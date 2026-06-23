@@ -29,10 +29,11 @@ class TaggingServiceTest {
 
     @Test
     void mergeKeepsCustomLabelsPhotoScoped() {
-        var merged = service.merge(TagSet.empty(), Map.of("scene", List.of("地铁站台")));
+        var merged = service.merge(TagSet.empty(), Map.of(), List.of("地铁站台"));
         var analyzed = service.analyzeText("地铁站台");
 
-        assertThat(merged.names("scene")).containsExactly("地铁站台");
+        assertThat(merged.customNames()).containsExactly("地铁站台");
+        assertThat(merged.searchableText()).contains("自定义：地铁站台");
         assertThat(analyzed.names("scene")).isEmpty();
     }
 }

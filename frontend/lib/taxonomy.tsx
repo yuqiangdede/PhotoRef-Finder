@@ -13,6 +13,7 @@ type TaxonomyContextValue = {
   tagMap: Record<string, string[]>;
   loaded: boolean;
   error: string | null;
+  reload: () => Promise<void>;
 };
 
 const TaxonomyContext = createContext<TaxonomyContextValue>({
@@ -21,6 +22,7 @@ const TaxonomyContext = createContext<TaxonomyContextValue>({
   tagMap: {},
   loaded: false,
   error: null,
+  reload: async () => {},
 });
 
 export function TaxonomyProvider({ children }: { children: ReactNode }) {
@@ -30,6 +32,7 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
     tagMap: {},
     loaded: false,
     error: null,
+    reload: async () => {},
   });
 
   const load = useCallback(async () => {
@@ -68,7 +71,7 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [load]);
 
-  return <TaxonomyContext.Provider value={value}>{children}</TaxonomyContext.Provider>;
+  return <TaxonomyContext.Provider value={{ ...value, reload: load }}>{children}</TaxonomyContext.Provider>;
 }
 
 export function useTaxonomy(): TaxonomyContextValue {
