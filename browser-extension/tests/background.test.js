@@ -7,6 +7,7 @@ const {
   detectSourceKind,
   fileNameFromUrl,
   normalizeContentType,
+  normalizeXLimit,
   sniffBlobType,
 } = require("../background.js");
 
@@ -20,6 +21,24 @@ async function run() {
     manualTags: { categorized: {}, customs: [] },
     analysisToken: "token-1",
   });
+  assert.deepEqual(buildMetadata("https://x.com/demo/status/1", "token-2", {
+    title: "X 摄影作品",
+    photographer: "@demo",
+    description: "来自 @demo 的 X 摄影作品",
+    sourceUrl: "https://x.com/demo/status/1",
+  }), {
+    title: "X 摄影作品",
+    photographer: "@demo",
+    description: "来自 @demo 的 X 摄影作品",
+    sourceUrl: "https://x.com/demo/status/1",
+    copyrightStatus: "待确认",
+    manualTags: { categorized: {}, customs: [] },
+    analysisToken: "token-2",
+  });
+  assert.equal(normalizeXLimit(undefined), 500);
+  assert.equal(normalizeXLimit(1), 1);
+  assert.equal(normalizeXLimit("5000"), 5000);
+  assert.throws(() => normalizeXLimit(0), /1–5000/);
 
   assert.equal(normalizeContentType("image/jpeg; charset=utf-8"), "image/jpeg");
   assert.equal(normalizeContentType(null), "");

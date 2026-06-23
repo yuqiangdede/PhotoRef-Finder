@@ -1,0 +1,51 @@
+INFO:     127.0.0.1:64237 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64254 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64254 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64254 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64287 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64287 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64287 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64287 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64297 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64297 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64297 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64297 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64297 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64297 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64339 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64339 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64339 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64339 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64376 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64416 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64416 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64416 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64416 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64436 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64436 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64436 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64436 - "POST /internal/v1/index/upsert HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:54482 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54482 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62055 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53355 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49333 - "POST /internal/v1/embed/text HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49333 - "POST /internal/v1/index/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49348 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49348 - "POST /internal/v1/index/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63970 - "POST /internal/v1/analyze/image HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63970 - "POST /internal/v1/index/search HTTP/1.1" 200 OK

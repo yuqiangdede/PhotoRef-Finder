@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "经典摄影收藏助手",
-  "description": "悬浮网页图片，一键收藏到本地 PhotoRef Finder 经典摄影库。",
-  "version": "0.1.2",
+  "description": "悬浮收藏网页图片，或批量采集 X 账号原创摄影作品到本地 PhotoRef Finder。",
+  "version": "0.2.0",
   "action": {
-    "default_title": "经典摄影收藏助手"
+    "default_title": "经典摄影收藏助手",
+    "default_popup": "popup.html"
   },
   "background": {
     "service_worker": "background.js"
@@ -12,7 +13,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "js": ["x-adapter.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle",
       "all_frames": false
@@ -23,7 +24,7 @@
     "https://*/*",
     "http://127.0.0.1:8080/*"
   ],
-  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "permissions": ["storage", "tabs", "declarativeNetRequestWithHostAccess"],
   "declarative_net_request": {
     "rule_resources": [
       {

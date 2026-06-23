@@ -28,6 +28,30 @@
    - `已存在`：后端检测到相同图片 SHA-256 已存在或仍在删除保留期内。
    - `重试`：下载、分析或保存失败，可再次点击。
 
+## X 账号批量采集
+
+1. 确保当前 Chrome / Edge 已登录 X，并且可以正常打开目标账号的 Media 页面。
+2. 点击浏览器工具栏中的“经典摄影收藏助手”图标。
+3. 输入账号主页，例如 `https://x.com/JordHammond`，设置最多采集数量；默认是 500 张，允许范围为 1–5000 张。
+4. 点击“开始采集”。扩展会打开该账号的 `/media` 页面，逐步向下滚动，只识别作者属于该账号的原创图片帖。
+5. 弹窗会显示发现、入库、重复和失败数量，并提供暂停、继续、取消及失败项重试。
+
+多图帖子按每张图片一件作品计数。任务达到数量上限，或连续滚动后不再发现新帖子时结束。关闭采集页面、离开 Media 页面或关闭浏览器会停止运行；任务进度保存在 `chrome.storage.local`，下次打开扩展后可手动继续。
+
+每张 X 图片使用以下元数据：
+
+```json
+{
+  "title": "X 摄影作品",
+  "photographer": "@账号名",
+  "description": "来自 @账号名 的 X 摄影作品",
+  "sourceUrl": "对应帖子的永久链接",
+  "copyrightStatus": "待确认"
+}
+```
+
+批量工具不调用 X 私有 API、不导出 Cookie，也不会绕过登录、私密账号或平台访问限制。请仅采集你有权访问和保存的公开内容。
+
 ## 固定元数据
 
 首版不解析摄影网站的标题、作者或版权信息，统一提交：
@@ -152,6 +176,8 @@ rg -n "请求ID" backend/photo-app/logs/photoref-backend.log
 
 ```powershell
 node browser-extension/tests/background.test.js
+node browser-extension/tests/x-adapter.test.js
+node browser-extension/tests/task-state.test.js
 ```
 
 如果真实浏览器测试中发现扩展后台请求仍被后端 CORS 拒绝，再考虑把固定的 `chrome-extension://<扩展ID>` 加入后端 CORS 白名单；首版默认不修改后端。

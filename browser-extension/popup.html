@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>X 账号批量采集</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">PHOTOREF FINDER</p>
+        <h1>X 账号批量采集</h1>
+        <p class="intro">从账号 Media 页采集原创图片，自动分析并保存到本地图库。</p>
+      </header>
+
+      <form id="task-form">
+        <label for="profile-url">账号主页</label>
+        <input id="profile-url" name="profileUrl" type="text" autocomplete="url" placeholder="https://x.com/JordHammond" required>
+        <div class="field-row">
+          <div>
+            <label for="limit">最多采集</label>
+            <input id="limit" name="limit" type="number" min="1" max="5000" value="500" required>
+          </div>
+          <span class="unit">张图片</span>
+        </div>
+        <button id="start" class="primary" type="submit">开始采集</button>
+      </form>
+
+      <section id="progress-panel" class="panel" hidden aria-live="polite">
+        <div class="status-line">
+          <span id="status-dot" class="status-dot"></span>
+          <div>
+            <strong id="status-title">准备中</strong>
+            <p id="status-message"></p>
+          </div>
+        </div>
+        <progress id="progress" value="0" max="500"></progress>
+        <div class="stats">
+          <div><strong id="discovered">0</strong><span>发现</span></div>
+          <div><strong id="success">0</strong><span>入库</span></div>
+          <div><strong id="duplicate">0</strong><span>重复</span></div>
+          <div><strong id="failed">0</strong><span>失败</span></div>
+        </div>
+        <div class="actions">
+          <button id="pause" type="button">暂停</button>
+          <button id="resume" type="button">继续</button>
+          <button id="retry" type="button">重试失败项</button>
+          <button id="cancel" class="danger" type="button">取消</button>
+        </div>
+      </section>
+
+      <p id="error" class="error" role="alert" hidden></p>
+      <footer>请仅采集你有权访问和保存的公开内容。</footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

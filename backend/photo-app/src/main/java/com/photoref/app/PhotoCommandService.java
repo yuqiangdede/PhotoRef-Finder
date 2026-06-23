@@ -28,17 +28,21 @@ public class PhotoCommandService {
     private final PhotoRepository repository;
     private final TaggingService tagging;
     private final VectorIndexClient vectors;
+    private final PhotoDuplicateScanner duplicateScanner;
     private final int retentionDays;
+    private final double duplicateSimilarityThreshold;
     private final Duration analysisTokenTtl;
     /** Single-use cache of CLIP image analyses, keyed by token returned from /analyze. Lets /photos skip a second CLIP run. */
     private final Map<String, CachedImageAnalysis> stagingCache = new ConcurrentHashMap<>();
 
     public PhotoCommandService(PhotoStorageService storage, DebugJsonStore debugJson, PhotoRepository repository,
                                TaggingService tagging, VectorIndexClient vectors,
+                               @Value("${photo.duplicate-similarity-threshold:0.96}") double duplicateSimilarityThreshold,
                                @Value("${photo.delete-retention-days:30}") int retentionDays,
                                @Value("${photo.analysis-token-ttl-minutes:120}") long analysisTokenTtlMinutes) {
         this.storage = storage; this.debugJson = debugJson; this.repository = repository;
-        this.tagging = tagging; this.vectors = vectors; this.retentionDays = retentionDays;
+        this.tagging = tagging; this.vectors = vectors; this.duplicateScanner = new PhotoDuplicateScanner();
+        this.duplicateSimilarityThreshold = duplicateSimilarityThreshold; this.retentionDays = retentionDays;
         this.analysisTokenTtl = Duration.ofMinutes(analysisTokenTtlMinutes);
     }
 
@@ -130,6 +134,22 @@ public class PhotoCommandService {
         return toListItem(repository.find(id).orElseThrow());
     }
 
+    public DuplicateCleanupResponse previewDuplicateCleanup() {
+        return scanDuplicates().toResponse(0);
+    }
+
+    public DuplicateCleanupResponse cleanupDuplicatePhotos() {
+        DuplicateScanResult result = scanDuplicates();
+        int deleted = 0;
+        for (DuplicatePhotoGroup group : result.groups()) {
+            for (DuplicatePhotoEntry duplicate : group.duplicates()) {
+                delete(duplicate.photo().id());
+                deleted++;
+            }
+        }
+        return result.toResponse(deleted);
+    }
+
     /** Reuse the analysis cached by /analyze when the token is present and valid; otherwise prompt the user to re-analyze. */
     private ImageAnalysis takeCachedAnalysis(PhotoMetadataRequest metadata) {
         String token = metadata.analysisToken();
@@ -138,6 +158,22 @@ public class PhotoCommandService {
             if (cached != null && !cached.expired()) return cached.analysis();
         }
         throw new IllegalArgumentException("analysis token 缺失或已过期，请重新分析图片");
+    }
+
+    private DuplicateScanResult scanDuplicates() {
+        List<DuplicatePhotoCandidate> candidates = repository.findByStatus(PhotoStatus.ACTIVE).stream()
+            .map(photo -> new DuplicatePhotoCandidate(photo, toListItem(photo), imageVector(photo)))
+            .toList();
+        return duplicateScanner.scan(candidates, duplicateSimilarityThreshold);
+    }
+
+    private float[] imageVector(PhotoRecord photo) {
+        Map<EmbeddingKind, float[]> embeddings = repository.embeddings(photo.id());
+        float[] vector = embeddings.get(EmbeddingKind.IMAGE);
+        if (vector == null || vector.length == 0) {
+            throw new IllegalStateException("作品缺少图片向量: " + photo.id());
+        }
+        return vector;
     }
 
     public void delete(String id) {

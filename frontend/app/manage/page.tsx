@@ -3,14 +3,23 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowLeft, ChevronDown, ChevronRight, ImagePlus, Loader2, Pencil, Plus, Share2, Trash2,
+  ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ImagePlus, Loader2, Pencil, Plus, Share2, Tag, Trash2, X,
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
-import { addPhoto, analyzePhoto, deletePhoto, listPhotos, promoteTaxonomyLabel, updatePhotoTags } from "@/lib/api";
 import {
-  type AnalyzeResponse, type CategorizedTagSet, type PhotoListItem, type PhotoMetadataRequest, type PhotoTagsPayload,
-  type TaxonomyCategory, type TaxonomyPromotionResponse,
+  addPhoto,
+  analyzePhoto,
+  cleanupDuplicatePhotos,
+  deletePhoto,
+  listPhotos,
+  previewDuplicateCleanup,
+  promoteTaxonomyLabel,
+  updatePhotoTags,
+} from "@/lib/api";
+import {
+  type AnalyzeResponse, type CategorizedTagSet, type DuplicateCleanupResponse, type PhotoListItem, type PhotoMetadataRequest,
+  type PhotoTagsPayload, type TaxonomyCategory, type TaxonomyPromotionResponse,
 } from "@/lib/types";
 import { useTaxonomy } from "@/lib/taxonomy";
 
@@ -19,8 +28,18 @@ const LIST_MODE_STORAGE_KEY = "photoref.manage.listMode";
 
 type ManageView = { kind: "list" } | { kind: "add" } | { kind: "edit"; photo: PhotoListItem };
 type ListMode = "detail" | "compact";
+type ListFilter = "all" | "unconfirmed";
 type PhotoGroup = { key: string; label: string; photos: PhotoListItem[] };
 type FlatTagChip = { label: string; categoryKey?: string; categoryLabel?: string; kind: "auto" | "controlled" | "custom" };
+type TagFilterKind = "controlled" | "custom";
+type TagFilterOption = {
+  key: string;
+  label: string;
+  kind: TagFilterKind;
+  categoryKey?: string;
+  categoryLabel?: string;
+  count: number;
+};
 
 type TagDraft = {
   auto: CategorizedTagSet | null;
@@ -39,15 +58,62 @@ type TagAction =
   | { type: "RESET"; categoryKeys: string[] };
 
 export default function ManagePage() {
+  const { categories, loaded: taxonomyLoaded, error: taxonomyError } = useTaxonomy();
   const [view, setView] = useState<ManageView>({ kind: "list" });
   const [listMode, setListMode] = useState<ListMode>("detail");
+  const [listFilter, setListFilter] = useState<ListFilter>("all");
+  const [tagFilterKeys, setTagFilterKeys] = useState<string[]>([]);
   const [modeReady, setModeReady] = useState(false);
   const [photos, setPhotos] = useState<PhotoListItem[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const photoGroups = useMemo(() => groupPhotosByDate(photos), [photos]);
+  const [previewPhoto, setPreviewPhoto] = useState<PhotoListItem | null>(null);
+  const [dedupOpen, setDedupOpen] = useState(false);
+  const [dedupLoading, setDedupLoading] = useState(false);
+  const [dedupRunning, setDedupRunning] = useState(false);
+  const [dedupError, setDedupError] = useState<string | null>(null);
+  const [dedupMessage, setDedupMessage] = useState<string | null>(null);
+  const [dedupPreview, setDedupPreview] = useState<DuplicateCleanupResponse | null>(null);
+  const categoryLabelMap = useMemo(() => new Map(categories.map((category) => [category.key, category.label])), [categories]);
+  const tagCounts = useMemo(() => buildTagCounts(photos), [photos]);
+  const tagOptions = useMemo(() => buildTagFilterOptions(categories, tagCounts), [categories, tagCounts]);
+  const customTagOptions = useMemo(() => tagOptions.filter((option) => option.kind === "custom"), [tagOptions]);
+  const selectedTagSet = useMemo(() => new Set(tagFilterKeys), [tagFilterKeys]);
+  const unconfirmedCount = useMemo(() => photos.filter((photo) => photo.tagConfirmationStatus === "UNCONFIRMED").length, [photos]);
+  const visiblePhotos = useMemo(
+    () => photos.filter((photo) => {
+      if (listFilter === "unconfirmed" && photo.tagConfirmationStatus !== "UNCONFIRMED") return false;
+      return matchesTagFilters(photo, selectedTagSet);
+    }),
+    [photos, listFilter, selectedTagSet]
+  );
+  const activeTagLabels = useMemo(
+    () => tagFilterKeys.map((key) => describeTagFilterKey(key, categoryLabelMap)).filter((label): label is string => Boolean(label)),
+    [categoryLabelMap, tagFilterKeys]
+  );
+  const hasActiveTagFilters = tagFilterKeys.length > 0;
+  const hasActiveFilters = listFilter !== "all" || hasActiveTagFilters;
+  const photoGroups = useMemo(() => groupPhotosByDate(visiblePhotos), [visiblePhotos]);
+  const visiblePhotoCount = visiblePhotos.length;
+  const listSummary = listLoading
+    ? "加载中…"
+    : hasActiveFilters
+      ? `${visiblePhotoCount} 张命中 / 共 ${photos.length} 张`
+      : `${photos.length} 张作品`;
+  const emptyMessage = listFilter === "unconfirmed"
+    ? (hasActiveTagFilters
+      ? "没有同时符合所选标签和未确认条件的作品。"
+      : "没有未确认作品。")
+    : (hasActiveTagFilters
+      ? "没有符合所选标签条件的作品。"
+      : "经典库中暂无作品。");
+  const emptyHint = hasActiveTagFilters
+    ? "试试清空部分标签，或者切回“全部作品”。"
+    : listFilter === "unconfirmed"
+      ? "切回“全部作品”可以查看完整列表。"
+      : "点击上方「添加新作品」上传第一张参考照片。";
 
   async function refresh() {
     setListLoading(true); setListError(null);
@@ -99,6 +165,43 @@ export default function ManagePage() {
     }
   }
 
+  async function loadDedupPreview() {
+    setDedupLoading(true);
+    setDedupError(null);
+    try {
+      setDedupPreview(await previewDuplicateCleanup());
+    } catch (cause) {
+      setDedupError(cause instanceof Error ? cause.message : "重复清理预览失败。");
+    } finally {
+      setDedupLoading(false);
+    }
+  }
+
+  async function runDedupCleanup() {
+    setDedupRunning(true);
+    setDedupError(null);
+    setDedupMessage(null);
+    try {
+      const result = await cleanupDuplicatePhotos();
+      setDedupPreview(result);
+      setDedupMessage(result.deletedCount > 0
+        ? `已清理 ${result.deletedCount} 张重复/近重复照片。`
+        : "没有需要清理的重复/近重复照片。");
+      setDedupOpen(false);
+      await refresh();
+    } catch (cause) {
+      setDedupError(cause instanceof Error ? cause.message : "重复清理失败。");
+    } finally {
+      setDedupRunning(false);
+    }
+  }
+
+  function toggleTagFilter(key: string) {
+    setTagFilterKeys((current) => current.includes(key)
+      ? current.filter((item) => item !== key)
+      : [...current, key]);
+  }
+
   if (view.kind === "add") {
     return <AddView onBack={() => setView({ kind: "list" })} onSaved={() => { setView({ kind: "list" }); void refresh(); }} />;
   }
@@ -122,6 +225,9 @@ export default function ManagePage() {
             <Link href="/" className="inline-flex items-center gap-1 text-xs text-muted transition hover:text-accent">
               <ArrowLeft className="h-3.5 w-3.5" />返回检索
             </Link>
+            <button type="button" onClick={() => { setDedupOpen(true); void loadDedupPreview(); }} className="inline-flex min-h-10 items-center gap-2 border border-line px-4 text-sm font-medium transition hover:border-accent hover:text-accent">
+              <Trash2 className="h-4 w-4" />一键去重
+            </button>
             <button type="button" onClick={() => setView({ kind: "add" })} className="inline-flex min-h-10 items-center gap-2 bg-ink px-4 text-sm font-medium text-paper transition hover:bg-accent">
               <Plus className="h-4 w-4" />添加新作品
             </button>
@@ -136,12 +242,28 @@ export default function ManagePage() {
             <h2 className="mt-2 text-xl font-semibold">作品列表</h2>
           </div>
           <div className="flex flex-col items-start gap-2 sm:items-end">
-            <ListModeToggle mode={listMode} onChange={setListMode} />
-            <p className="text-sm text-muted">{listLoading ? "加载中…" : `${photos.length} 张作品`}</p>
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              <ListFilterToggle filter={listFilter} totalCount={photos.length} unconfirmedCount={unconfirmedCount} onChange={setListFilter} />
+              <ListModeToggle mode={listMode} onChange={setListMode} />
+            </div>
+            <p className="text-sm text-muted">{listSummary}</p>
           </div>
         </div>
 
+        <TagFilterPanel
+          categories={categories}
+          taxonomyLoaded={taxonomyLoaded}
+          taxonomyError={taxonomyError}
+          tagCounts={tagCounts}
+          customTagOptions={customTagOptions}
+          selectedTagKeys={tagFilterKeys}
+          selectedTagLabels={activeTagLabels}
+          onToggle={toggleTagFilter}
+          onClear={() => setTagFilterKeys([])}
+        />
+
         {deleteError ? <div className="mb-4 border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">{deleteError}</div> : null}
+        {dedupMessage ? <div className="mb-4 border border-emerald-700/20 bg-emerald-50 p-4 text-sm text-emerald-800">{dedupMessage}</div> : null}
         {listError ? (
           <div className="border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">
             <p>{listError}</p>
@@ -156,8 +278,27 @@ export default function ManagePage() {
         ) : photos.length === 0 ? (
           <div className="flex min-h-[320px] items-center justify-center border border-dashed border-line px-6 text-center">
             <div className="max-w-sm">
-              <p className="text-lg font-semibold">经典库中暂无作品</p>
-              <p className="mt-3 text-sm leading-7 text-muted">点击上方「添加新作品」上传第一张参考照片。</p>
+              <p className="text-lg font-semibold">{emptyMessage}</p>
+              <p className="mt-3 text-sm leading-7 text-muted">{emptyHint}</p>
+            </div>
+          </div>
+        ) : visiblePhotos.length === 0 ? (
+          <div className="flex min-h-[320px] items-center justify-center border border-dashed border-line px-6 text-center">
+            <div className="max-w-sm">
+              <p className="text-lg font-semibold">{emptyMessage}</p>
+              <p className="mt-3 text-sm leading-7 text-muted">{emptyHint}</p>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setListFilter("all");
+                    setTagFilterKeys([]);
+                  }}
+                  className="mt-5 border border-accent px-3 py-1.5 text-xs transition hover:bg-accent hover:text-paper"
+                >
+                  清空全部筛选
+                </button>
+              ) : null}
             </div>
           </div>
         ) : (
@@ -167,6 +308,7 @@ export default function ManagePage() {
                 key={group.key}
                 group={group}
                 mode={listMode}
+                onPreview={(photo) => setPreviewPhoto(photo)}
                 onEditTags={(photo) => setView({ kind: "edit", photo })}
                 onDelete={(photo) => setDeletingId(photo.id)}
               />
@@ -181,7 +323,53 @@ export default function ManagePage() {
         onCancel={() => setDeletingId(null)}
         onConfirm={() => void confirmDelete()}
       />
+      <PhotoPreviewDialog
+        photo={previewPhoto}
+        onClose={() => setPreviewPhoto(null)}
+      />
+      <DuplicateCleanupDialog
+        open={dedupOpen}
+        loading={dedupLoading}
+        running={dedupRunning}
+        error={dedupError}
+        preview={dedupPreview}
+        onCancel={() => setDedupOpen(false)}
+        onRefresh={() => void loadDedupPreview()}
+        onConfirm={() => void runDedupCleanup()}
+      />
     </main>
+  );
+}
+
+function ListFilterToggle({ filter, totalCount, unconfirmedCount, onChange }: {
+  filter: ListFilter;
+  totalCount: number;
+  unconfirmedCount: number;
+  onChange: (filter: ListFilter) => void;
+}) {
+  return (
+    <div className="inline-flex items-center rounded-full border border-line bg-paper p-1 text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => onChange("all")}
+        aria-pressed={filter === "all"}
+        className={`min-h-9 rounded-full px-3 transition ${
+          filter === "all" ? "bg-ink text-paper" : "text-muted hover:text-ink"
+        }`}
+      >
+        全部作品 {totalCount}
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange("unconfirmed")}
+        aria-pressed={filter === "unconfirmed"}
+        className={`min-h-9 rounded-full px-3 transition ${
+          filter === "unconfirmed" ? "bg-ink text-paper" : "text-muted hover:text-ink"
+        }`}
+      >
+        未确认 {unconfirmedCount}
+      </button>
+    </div>
   );
 }
 
@@ -212,14 +400,194 @@ function ListModeToggle({ mode, onChange }: { mode: ListMode; onChange: (mode: L
   );
 }
 
+function TagFilterPanel({
+  categories,
+  taxonomyLoaded,
+  taxonomyError,
+  tagCounts,
+  customTagOptions,
+  selectedTagKeys,
+  selectedTagLabels,
+  onToggle,
+  onClear,
+}: {
+  categories: TaxonomyCategory[];
+  taxonomyLoaded: boolean;
+  taxonomyError: string | null;
+  tagCounts: Map<string, number>;
+  customTagOptions: TagFilterOption[];
+  selectedTagKeys: string[];
+  selectedTagLabels: string[];
+  onToggle: (key: string) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const categoryLabelMap = useMemo(() => new Map(categories.map((category) => [category.key, category.label])), [categories]);
+  const selectedTagSet = useMemo(() => new Set(selectedTagKeys), [selectedTagKeys]);
+  const controlledTagSections = useMemo(
+    () => categories.map((category) => ({
+      ...category,
+      tags: category.tags.map((label) => ({
+        key: tagFilterKey(category.key, label),
+        label,
+        categoryKey: category.key,
+        categoryLabel: category.label,
+        count: tagCounts.get(tagFilterKey(category.key, label)) ?? 0,
+      })),
+    })),
+    [categories, tagCounts]
+  );
+
+  return (
+    <section className="mb-4 border border-line bg-[#fffaf0]/40 px-3 py-2.5">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="max-w-3xl text-left"
+        >
+          <p className="text-[10px] uppercase tracking-[0.18em] text-muted">Tag filter</p>
+          <h3 className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold">
+            {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            <Tag className="h-4 w-4" />按标签查询作品
+            {selectedTagKeys.length > 0 ? <span className="text-xs font-normal text-muted">已选 {selectedTagKeys.length}</span> : null}
+          </h3>
+          <p className="mt-0.5 text-xs leading-5 text-muted">
+            多选后仅显示同时命中全部标签的作品。
+          </p>
+        </button>
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="inline-flex min-h-8 items-center gap-1.5 border border-line px-2.5 text-xs transition hover:border-accent hover:text-accent"
+          >
+            {open ? "收起" : "展开"}
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={selectedTagKeys.length === 0}
+            className="inline-flex min-h-8 items-center gap-1.5 border border-line px-2.5 text-xs transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <X className="h-3.5 w-3.5" />清空标签筛选
+          </button>
+        </div>
+      </div>
+
+      {selectedTagKeys.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {selectedTagKeys.map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onToggle(key)}
+              className="inline-flex items-center gap-1.5 border border-ink bg-ink px-2 py-0.5 text-[11px] text-paper transition hover:bg-accent"
+            >
+              {describeTagFilterKey(key, categoryLabelMap) ?? key}
+              <X className="h-3 w-3" />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted">未选择标签，当前显示全部作品。</p>
+      )}
+
+      {open ? (
+        <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="space-y-3">
+            {taxonomyError ? (
+              <div className="border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">标签分类加载失败：{taxonomyError}</div>
+            ) : !taxonomyLoaded ? (
+              <div className="border border-dashed border-line p-4 text-sm text-muted">正在加载标签分类…</div>
+            ) : controlledTagSections.length > 0 ? (
+              <div className="grid gap-2 lg:grid-cols-2">
+                {controlledTagSections.map((category) => (
+                  <section key={category.key} className="border border-line bg-paper p-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h4 className="text-xs font-medium">{category.label}</h4>
+                      <span className="text-[10px] text-muted">{category.tags.length}</span>
+                    </div>
+                    <div className="mt-2 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                      {category.tags.map((tag) => {
+                        const isSelected = selectedTagSet.has(tag.key);
+                        return (
+                          <button
+                            key={tag.key}
+                            type="button"
+                            onClick={() => onToggle(tag.key)}
+                            aria-pressed={isSelected}
+                            className={`inline-flex items-center gap-2 border px-2 py-0.5 text-[11px] transition ${
+                              isSelected ? "border-ink bg-ink text-paper" : "border-line bg-[#fffaf0] text-muted hover:border-accent hover:text-accent"
+                            }`}
+                          >
+                            <span>{tag.label}</span>
+                            <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${isSelected ? "bg-paper/15 text-paper" : "bg-ink/5 text-muted"}`}>
+                              {tag.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className="border border-dashed border-line p-4 text-sm text-muted">暂无可用的共享标签分类。</div>
+            )}
+          </div>
+
+          <aside className="border border-line bg-paper p-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <h4 className="text-xs font-medium">自定义标签</h4>
+              <span className="text-[10px] text-muted">{customTagOptions.length}</span>
+            </div>
+            {customTagOptions.length > 0 ? (
+              <div className="mt-2 flex max-h-52 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                {customTagOptions.map((option) => {
+                  const isSelected = selectedTagSet.has(option.key);
+                  return (
+                    <button
+                      key={option.key}
+                      type="button"
+                      onClick={() => onToggle(option.key)}
+                      aria-pressed={isSelected}
+                      className={`inline-flex items-center gap-2 border px-2 py-0.5 text-[11px] transition ${
+                        isSelected ? "border-accent bg-accent text-paper" : "border-line bg-[#fffaf0] text-muted hover:border-accent hover:text-accent"
+                      }`}
+                    >
+                      <span>{option.label}</span>
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${isSelected ? "bg-paper/15 text-paper" : "bg-ink/5 text-muted"}`}>
+                        {option.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs leading-5 text-muted">当前没有任何自定义标签。</p>
+            )}
+            {selectedTagLabels.length > 0 ? (
+              <p className="mt-2 text-xs leading-5 text-muted">已选：{selectedTagLabels.join(" · ")}</p>
+            ) : null}
+          </aside>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function PhotoGroupSection({
   group,
   mode,
+  onPreview,
   onEditTags,
   onDelete,
 }: {
   group: PhotoGroup;
   mode: ListMode;
+  onPreview: (photo: PhotoListItem) => void;
   onEditTags: (photo: PhotoListItem) => void;
   onDelete: (photo: PhotoListItem) => void;
 }) {
@@ -241,6 +609,7 @@ function PhotoGroupSection({
             <CompactPhotoCard
               key={photo.id}
               photo={photo}
+              onPreview={() => onPreview(photo)}
               onEditTags={() => onEditTags(photo)}
               onDelete={() => onDelete(photo)}
             />
@@ -248,6 +617,7 @@ function PhotoGroupSection({
             <DetailPhotoCard
               key={photo.id}
               photo={photo}
+              onPreview={() => onPreview(photo)}
               onEditTags={() => onEditTags(photo)}
               onDelete={() => onDelete(photo)}
             />
@@ -258,14 +628,23 @@ function PhotoGroupSection({
   );
 }
 
-function DetailPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem; onEditTags: () => void; onDelete: () => void }) {
+function DetailPhotoCard({ photo, onPreview, onEditTags, onDelete }: { photo: PhotoListItem; onPreview: () => void; onEditTags: () => void; onDelete: () => void }) {
   const tagPreview = flattenPayload(photo.tags).slice(0, 8);
   return (
     <article className="flex flex-col overflow-hidden border border-line bg-paper transition hover:bg-[#fffaf0]">
-      <div className="relative aspect-[4/3] overflow-hidden bg-line">
+      <button
+        type="button"
+        onClick={onPreview}
+        className="group relative aspect-[4/3] overflow-hidden bg-line text-left"
+        aria-label={`放大查看 ${photo.title}`}
+      >
         <Image src={photo.imageUrl} alt={photo.title} fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw" className="object-cover" />
         <TagStatusPill status={photo.tagConfirmationStatus} />
-      </div>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/25 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
+        <div className="pointer-events-none absolute right-2 top-2 rounded-full bg-paper/90 px-2 py-1 text-[11px] text-ink opacity-0 shadow-sm transition group-hover:opacity-100">
+          点击放大
+        </div>
+      </button>
       <div className="flex flex-1 flex-col p-3">
         <h3 className="text-sm font-semibold leading-5">{photo.title}</h3>
         <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -289,7 +668,7 @@ function DetailPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem
   );
 }
 
-function CompactPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListItem; onEditTags: () => void; onDelete: () => void }) {
+function CompactPhotoCard({ photo, onPreview, onEditTags, onDelete }: { photo: PhotoListItem; onPreview: () => void; onEditTags: () => void; onDelete: () => void }) {
   return (
     <article className="group relative overflow-hidden border border-line bg-paper transition hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-sm">
       <div className="relative aspect-square overflow-hidden bg-line">
@@ -300,8 +679,17 @@ function CompactPhotoCard({ photo, onEditTags, onDelete }: { photo: PhotoListIte
           sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 20vw, (max-width: 1280px) 12vw, 10vw"
           className="object-cover transition duration-300 group-hover:scale-[1.03]"
         />
+        <button
+          type="button"
+          onClick={onPreview}
+          className="absolute inset-0 z-10 block text-left"
+          aria-label={`放大查看 ${photo.title}`}
+        />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/0 to-transparent opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100" />
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-2 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-end p-2 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+          <span className="rounded-full bg-paper/90 px-2 py-1 text-[11px] text-ink shadow-sm">点击放大</span>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 p-2 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
           <button
             type="button"
             onClick={onEditTags}
@@ -358,6 +746,88 @@ function dateLabel(key: string): string {
   return `${year}年${month}月${day}日`;
 }
 
+function tagFilterKey(categoryKey: string, label: string): string {
+  return `${categoryKey}::${label}`;
+}
+
+function customTagFilterKey(label: string): string {
+  return `custom:${label}`;
+}
+
+function decodeTagFilterKey(key: string): { kind: TagFilterKind; label: string; categoryKey?: string } | null {
+  if (key.startsWith("custom:")) {
+    return { kind: "custom", label: key.slice("custom:".length) };
+  }
+  const separator = key.indexOf("::");
+  if (separator < 0) return null;
+  return {
+    kind: "controlled",
+    categoryKey: key.slice(0, separator),
+    label: key.slice(separator + 2),
+  };
+}
+
+function describeTagFilterKey(key: string, categoryLabelMap?: Map<string, string>): string | null {
+  const decoded = decodeTagFilterKey(key);
+  if (!decoded) return null;
+  if (decoded.kind === "custom") return decoded.label;
+  const categoryLabel = decoded.categoryKey ? categoryLabelMap?.get(decoded.categoryKey) ?? decoded.categoryKey : null;
+  return categoryLabel ? `${categoryLabel} · ${decoded.label}` : decoded.label;
+}
+
+function buildTagCounts(photos: PhotoListItem[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  photos.forEach((photo) => {
+    Object.entries(photo.tags.categorized).forEach(([categoryKey, labels]) => {
+      labels.forEach((label) => {
+        const key = tagFilterKey(categoryKey, label);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      });
+    });
+    photo.tags.customs.forEach((label) => {
+      const key = customTagFilterKey(label);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+  });
+  return counts;
+}
+
+function buildTagFilterOptions(categories: TaxonomyCategory[], counts: Map<string, number>): TagFilterOption[] {
+  const controlled = categories.flatMap((category) => category.tags.map((label) => ({
+    key: tagFilterKey(category.key, label),
+    label,
+    kind: "controlled" as const,
+    categoryKey: category.key,
+    categoryLabel: category.label,
+    count: counts.get(tagFilterKey(category.key, label)) ?? 0,
+  })));
+
+  const custom = Array.from(counts.entries())
+    .filter(([key]) => key.startsWith("custom:"))
+    .map(([key, count]) => ({
+      key,
+      label: key.slice("custom:".length),
+      kind: "custom" as const,
+      count,
+    }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, "zh-Hans-CN"));
+
+  return [...controlled, ...custom];
+}
+
+function matchesTagFilters(photo: PhotoListItem, selectedTagSet: Set<string>): boolean {
+  if (selectedTagSet.size === 0) return true;
+  const photoTagSet = new Set<string>();
+  Object.entries(photo.tags.categorized).forEach(([categoryKey, labels]) => {
+    labels.forEach((label) => photoTagSet.add(tagFilterKey(categoryKey, label)));
+  });
+  photo.tags.customs.forEach((label) => photoTagSet.add(customTagFilterKey(label)));
+  for (const key of selectedTagSet) {
+    if (!photoTagSet.has(key)) return false;
+  }
+  return true;
+}
+
 function TagStatusPill({ status }: { status: PhotoListItem["tagConfirmationStatus"] }) {
   const confirmed = status === "CONFIRMED";
   return (
@@ -389,6 +859,186 @@ function DeleteConfirmDialog({ open, photo, onCancel, onConfirm }: {
           <button type="button" onClick={onConfirm} className="min-h-11 flex-1 bg-accent px-4 text-sm font-medium text-paper transition hover:bg-ink">确认删除</button>
         </div>
       </div>
+    </dialog>
+  );
+}
+
+function DuplicateCleanupDialog({ open, loading, running, error, preview, onCancel, onRefresh, onConfirm }: {
+  open: boolean;
+  loading: boolean;
+  running: boolean;
+  error: string | null;
+  preview: DuplicateCleanupResponse | null;
+  onCancel: () => void;
+  onRefresh: () => void;
+  onConfirm: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (open && !node.open) node.showModal();
+    if (!open && node.open) node.close();
+  }, [open]);
+
+  const empty = preview && preview.plannedDeleteCount === 0;
+
+  return (
+    <dialog ref={ref} onClose={onCancel} className="m-auto w-full max-w-4xl border-0 bg-transparent p-0 backdrop:bg-ink/50 md:m-auto">
+      <div className="max-h-[90vh] overflow-hidden border border-line bg-paper shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div>
+            <h3 className="text-lg font-semibold">一键去重</h3>
+            <p className="mt-1 text-sm leading-6 text-muted">先按完全重复清理，再按近重复聚类清理。默认保留每组最新入库的照片。</p>
+          </div>
+          <button type="button" onClick={onCancel} className="min-h-9 border border-line px-3 text-xs transition hover:bg-[#fffaf0]" disabled={running}>关闭</button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto px-5 py-4">
+          {loading ? (
+            <div className="flex min-h-36 items-center justify-center border border-dashed border-line text-sm text-muted">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />正在扫描重复照片…
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <InfoCard label="完全重复组" value={preview?.exactGroupCount ?? 0} />
+                <InfoCard label="近重复组" value={preview?.nearGroupCount ?? 0} />
+                <InfoCard label="预计删除" value={preview?.plannedDeleteCount ?? 0} />
+                <InfoCard label="保留阈值" value={preview ? preview.similarityThreshold.toFixed(2) : "0.96"} />
+              </div>
+
+              <div className="border border-line bg-[#fffaf0] p-4 text-sm leading-7 text-muted">
+                <p>执行后会对被判定为重复的照片使用现有删除流程，进入回收站保留期，不会硬删。</p>
+                <p className="mt-1">当前策略：完全重复优先，近重复按图片向量余弦相似度 {preview ? preview.similarityThreshold.toFixed(2) : "0.96"} 判定。</p>
+              </div>
+
+              {error ? <div className="border border-accent/40 bg-[#fffaf0] p-4 text-sm text-accent">{error}</div> : null}
+
+              {empty ? (
+                <div className="border border-dashed border-line px-4 py-6 text-center text-sm text-muted">没有发现可清理的重复/近重复照片。</div>
+              ) : preview ? (
+                <div className="space-y-3">
+                  {preview.groups.map((group) => (
+                    <section key={`${group.kind}-${group.keeper.id}`} className="border border-line bg-white p-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="text-xs uppercase tracking-[0.22em] text-muted">{group.kind === "EXACT" ? "完全重复" : "近重复"}</p>
+                          <h4 className="mt-1 text-sm font-semibold">{group.keeper.title}</h4>
+                          <p className="mt-1 text-xs text-muted">{group.keeper.photographer}{group.keeper.yearText ? ` · ${group.keeper.yearText}` : ""}</p>
+                        </div>
+                        <div className="text-right text-xs text-muted">
+                          <p>保留 1 张</p>
+                          <p>删除 {group.duplicates.length} 张</p>
+                          {group.similarity != null ? <p>组内最高相似度 {group.similarity.toFixed(3)}</p> : null}
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <span className="border border-emerald-700/20 bg-emerald-50 px-2 py-1 text-xs text-emerald-800">保留：{group.keeper.title}</span>
+                        {group.duplicates.map((duplicate) => (
+                          <span key={duplicate.photo.id} className="border border-accent/30 bg-[#fffaf0] px-2 py-1 text-xs text-accent">
+                            删除：{duplicate.photo.title}
+                            {duplicate.similarity != null ? ` · ${duplicate.similarity.toFixed(3)}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:flex-row sm:justify-between">
+          <button type="button" onClick={onRefresh} disabled={loading || running} className="min-h-11 border border-line px-4 text-sm transition hover:bg-[#fffaf0] disabled:opacity-50">
+            重新扫描
+          </button>
+          <div className="flex gap-3">
+            <button type="button" onClick={onCancel} disabled={running} className="min-h-11 border border-line px-4 text-sm transition hover:bg-[#fffaf0] disabled:opacity-50">
+              取消
+            </button>
+            <button type="button" onClick={onConfirm} disabled={loading || running || !preview || preview.plannedDeleteCount === 0} className="inline-flex min-h-11 items-center justify-center gap-2 bg-ink px-4 text-sm font-medium text-paper transition hover:bg-accent disabled:opacity-50">
+              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {running ? "清理中…" : "确认清理"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function InfoCard({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="border border-line bg-white p-3">
+      <p className="text-xs uppercase tracking-[0.2em] text-muted">{label}</p>
+      <p className="mt-2 text-2xl font-semibold">{value}</p>
+    </div>
+  );
+}
+
+function PhotoPreviewDialog({ photo, onClose }: {
+  photo: PhotoListItem | null;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (photo && !node.open) node.showModal();
+    if (!photo && node.open) node.close();
+  }, [photo]);
+  return (
+    <dialog ref={ref} onClose={onClose} className="m-auto w-full max-w-6xl border-0 bg-transparent p-0 backdrop:bg-ink/60">
+      {photo ? (
+        <div className="grid max-h-[92vh] gap-0 overflow-hidden border border-line bg-paper shadow-2xl lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="relative min-h-[320px] bg-ink/5 lg:min-h-[72vh]">
+            <Image
+              src={photo.imageUrl}
+              alt={photo.title}
+              fill
+              sizes="(max-width: 1024px) 100vw, 70vw"
+              className="object-contain"
+            />
+          </div>
+          <aside className="flex flex-col border-t border-line p-5 lg:border-l lg:border-t-0">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.22em] text-muted">Preview</p>
+                <h3 className="mt-2 text-lg font-semibold leading-7">{photo.title}</h3>
+                <p className="mt-1 text-sm text-muted">{photo.photographer}{photo.yearText ? ` · ${photo.yearText}` : ""}</p>
+              </div>
+              <button type="button" onClick={onClose} className="min-h-9 border border-line px-3 text-xs transition hover:bg-[#fffaf0]">
+                关闭
+              </button>
+            </div>
+            <div className="mt-4 space-y-4 text-sm leading-7">
+              {photo.copyrightStatus ? (
+                <div>
+                  <p className="text-xs font-medium text-muted">版权状态</p>
+                  <p className="mt-1">{photo.copyrightStatus}</p>
+                </div>
+              ) : null}
+              {photo.sourceUrl ? (
+                <a href={photo.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+                  作品来源 <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              ) : null}
+              <div>
+                <p className="text-xs font-medium text-muted">状态</p>
+                <p className="mt-1 text-sm">{photo.tagConfirmationStatus === "CONFIRMED" ? "已确认" : "未确认"}</p>
+              </div>
+            </div>
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="mb-2 text-xs font-medium text-muted">标签</p>
+              <ul className="space-y-2 text-sm leading-6 text-ink">
+                {flattenPayload(photo.tags).slice(0, 6).map((tag) => <li key={tag}>{tag}</li>)}
+              </ul>
+            </div>
+          </aside>
+        </div>
+      ) : null}
     </dialog>
   );
 }

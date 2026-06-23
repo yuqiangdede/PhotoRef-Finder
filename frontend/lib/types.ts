@@ -104,3 +104,24 @@ export type TaxonomyPromotionResponse = {
   reloadedInference: boolean;
   inferenceMessage?: string | null;
 };
+
+export type DuplicatePhotoEntry = {
+  photo: PhotoListItem;
+  similarity: number | null;
+};
+
+export type DuplicatePhotoGroup = {
+  kind: "EXACT" | "NEAR";
+  keeper: PhotoListItem;
+  duplicates: DuplicatePhotoEntry[];
+  similarity: number | null;
+};
+
+export type DuplicateCleanupResponse = {
+  similarityThreshold: number;
+  exactGroupCount: number;
+  nearGroupCount: number;
+  plannedDeleteCount: number;
+  deletedCount: number;
+  groups: DuplicatePhotoGroup[];
+};

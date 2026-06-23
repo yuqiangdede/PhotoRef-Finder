@@ -26,9 +26,10 @@ public class SearchController {
 
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public SearchResponse image(@RequestPart("image") MultipartFile image,
-                                @RequestParam(defaultValue = "5") @Min(1) @Max(20) int limit) {
+                                @RequestParam(defaultValue = "5") @Min(1) @Max(20) int limit,
+                                @RequestParam(defaultValue = "") String mode) {
         StagedImage staged = storage.stage(image);
-        try { return display.map(search.searchImage(staged.temporaryPath(), limit)); }
+        try { return display.map(search.searchImage(staged.temporaryPath(), limit, mode)); }
         finally { storage.discard(staged); }
     }
 

@@ -5,6 +5,7 @@ import type {
   PhotoTagsPayload,
   PhotoTagsUpdateRequest,
   RecommendResponse,
+  DuplicateCleanupResponse,
   TaxonomyPromotionRequest,
   TaxonomyPromotionResponse,
 } from "./types";
@@ -17,7 +18,7 @@ export async function searchByText(text: string): Promise<RecommendResponse> {
   return request<RecommendResponse>("/api/v1/search/text", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, limit: 5 }),
+    body: JSON.stringify({ text, limit: 10 }),
   }).then((payload) => ({
     ...payload,
     results: payload.results.map((result) => ({
@@ -27,10 +28,10 @@ export async function searchByText(text: string): Promise<RecommendResponse> {
   }));
 }
 
-export async function searchByImage(image: File): Promise<RecommendResponse> {
+export async function searchByImage(image: File, mode: "reference" | "visual" = "reference"): Promise<RecommendResponse> {
   const form = new FormData();
   form.append("image", image);
-  return request<RecommendResponse>("/api/v1/search/image?limit=5", { method: "POST", body: form }).then((payload) => ({
+  return request<RecommendResponse>(`/api/v1/search/image?limit=10&mode=${encodeURIComponent(mode)}`, { method: "POST", body: form }).then((payload) => ({
     ...payload,
     results: payload.results.map((result) => ({
       ...result,
@@ -84,6 +85,14 @@ export async function promoteTaxonomyLabel(requestBody: TaxonomyPromotionRequest
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(requestBody),
   });
+}
+
+export async function previewDuplicateCleanup(): Promise<DuplicateCleanupResponse> {
+  return request<DuplicateCleanupResponse>("/api/v1/photos/duplicates/preview", { method: "GET" });
+}
+
+export async function cleanupDuplicatePhotos(): Promise<DuplicateCleanupResponse> {
+  return request<DuplicateCleanupResponse>("/api/v1/photos/duplicates/cleanup", { method: "POST" });
 }
 
 // --- Internal helpers ---

@@ -12,6 +12,8 @@ let activeTask;
 let currentState = "idle";
 let hideTimer;
 let repositionTimer;
+let xCrawlRunning = false;
+let xCrawlRunId = 0;
 
 initCollector();
 
@@ -19,6 +21,21 @@ document.addEventListener("mouseover", handleMouseOver, true);
 document.addEventListener("mouseout", handleMouseOut, true);
 document.addEventListener("scroll", scheduleReposition, true);
 window.addEventListener("resize", scheduleReposition, true);
+
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "X_CRAWL_START") {
+      startXCrawl(message.payload).then(sendResponse).catch((error) => sendResponse({ status: "error", message: error?.message }));
+      return true;
+    }
+    if (message?.type === "X_CRAWL_STOP") {
+      xCrawlRunning = false;
+      xCrawlRunId += 1;
+      sendResponse({ status: "success" });
+    }
+    return false;
+  });
+}
 
 function initCollector() {
   host = document.createElement("div");
@@ -325,4 +342,101 @@ function startsWithAscii(bytes, offset, text) {
     if (bytes[offset + i] !== text.charCodeAt(i)) return false;
   }
   return true;
+}
+
+async function startXCrawl(task) {
+  const adapter = globalThis.PhotoRefXAdapter;
+  if (!adapter) throw new Error("X 页面适配器未加载");
+  const profile = adapter.normalizeXProfile(location.href);
+  if (profile.handle.toLowerCase() !== String(task?.handle || "").toLowerCase() || !/\/media\/?$/i.test(location.pathname)) {
+    throw new Error("请在目标账号的 Media 页面运行批量采集");
+  }
+  if (xCrawlRunning) return { status: "running" };
+
+  xCrawlRunning = true;
+  const runId = ++xCrawlRunId;
+  runXCrawlLoop(task, runId).catch(async (error) => {
+    xCrawlRunning = false;
+    await sendRuntimeMessage({ type: "X_TASK_PAGE_ERROR", payload: { message: error?.message || "X 页面采集中断" } }).catch(() => {});
+  });
+  return { status: "running" };
+}
+
+async function runXCrawlLoop(task, runId) {
+  const adapter = globalThis.PhotoRefXAdapter;
+  const sessionSeen = new Set();
+  let idleRounds = 0;
+  let emptyRounds = 0;
+  let everFound = false;
+
+  while (xCrawlRunning && runId === xCrawlRunId) {
+    const heartbeat = await sendRuntimeMessage({ type: "X_TASK_HEARTBEAT" });
+    if (heartbeat?.status !== "continue") break;
+
+    const pageProblem = adapter.detectXPageProblem(document);
+    if (pageProblem) throw new Error(pageProblem);
+
+    const items = adapter.extractXMedia(document, task.handle);
+    if (items.length) everFound = true;
+    let newCount = 0;
+    for (const item of items) {
+      if (!xCrawlRunning || runId !== xCrawlRunId) break;
+      if (sessionSeen.has(item.key)) continue;
+      sessionSeen.add(item.key);
+      newCount += 1;
+
+      const prepared = await prepareCollectPayload({
+        imageUrl: item.imageUrl,
+        pageUrl: item.postUrl,
+        referrer: item.postUrl,
+        sourceKind: "http",
+      });
+      const response = await sendRuntimeMessage({
+        type: "X_MEDIA_COLLECT",
+        payload: {
+          item,
+          imageDataBase64: prepared.imageDataBase64,
+          imageType: prepared.imageType,
+        },
+      });
+      if (response?.status === "stop" || response?.stop) {
+        xCrawlRunning = false;
+        return;
+      }
+    }
+
+    if (!everFound) {
+      emptyRounds += 1;
+      if (emptyRounds >= 20) {
+        const diagnostics = adapter.inspectXPage(document, task.handle);
+        console.warn("[PhotoRef][X] no media detected", diagnostics);
+        throw new Error("未识别到任何原创图片。请确认 X 已登录、Media 页能正常显示图片，然后刷新页面并继续");
+      }
+      await wait(1500);
+      continue;
+    }
+
+    idleRounds = newCount ? 0 : idleRounds + 1;
+    if (idleRounds >= 8) {
+      await sendRuntimeMessage({ type: "X_TASK_COMPLETE", payload: { reason: "已到达可访问历史尽头" } });
+      xCrawlRunning = false;
+      return;
+    }
+
+    const before = window.scrollY;
+    window.scrollBy({ top: Math.max(800, Math.round(window.innerHeight * 0.88)), behavior: "smooth" });
+    await wait(1600);
+    if (window.scrollY === before) await wait(900);
+  }
+  xCrawlRunning = false;
+}
+
+function sendRuntimeMessage(message) {
+  const runtime = getExtensionRuntime();
+  if (!runtime?.id || !runtime.sendMessage) return Promise.reject(new Error("扩展已重新加载，请刷新 X 页面后继续"));
+  return runtime.sendMessage(message);
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

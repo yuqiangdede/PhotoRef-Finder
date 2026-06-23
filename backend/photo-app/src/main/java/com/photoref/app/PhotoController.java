@@ -36,6 +36,16 @@ public class PhotoController {
         return ResponseEntity.ok(commands.updateTags(photoId, request.tags()));
     }
 
+    @GetMapping("/duplicates/preview")
+    public ResponseEntity<DuplicateCleanupResponse> previewDuplicates() {
+        return ResponseEntity.ok(commands.previewDuplicateCleanup());
+    }
+
+    @PostMapping("/duplicates/cleanup")
+    public ResponseEntity<DuplicateCleanupResponse> cleanupDuplicates() {
+        return ResponseEntity.ok(commands.cleanupDuplicatePhotos());
+    }
+
     @DeleteMapping("/{photoId}")
     public ResponseEntity<Void> delete(@PathVariable String photoId) {
         commands.delete(photoId); return ResponseEntity.noContent().build();

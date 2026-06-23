@@ -77,7 +77,7 @@ frontend/               Next.js 16 + React 19 + Tailwind 前端（端口 3000）
   app/page.tsx          文本/图片双模检索页
   app/manage/page.tsx   作品管理、添加、标签确认、删除页
 
-browser-extension/      Chrome/Edge Manifest V3 扩展：悬浮网页图片一键收藏到本机图库
+browser-extension/      Chrome/Edge Manifest V3 扩展：悬浮收藏网页图片、批量采集 X 账号原创图片
 
 config/taxonomy.yml     三端共享的受控标签词表
 pics/                   正式经典参考图片库（新增作品写入这里）
